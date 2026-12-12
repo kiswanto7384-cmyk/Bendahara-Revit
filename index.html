@@ -318,6 +318,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{const n=e.target.name;if(n==='jenis')toggle();else if(n==='tgl'||n==='pj'||e.target.id==='kd')autono()});
 document.addEventListener('input',e=>{if(e.target.name==='no'&&e.target.form&&e.target.form.id==='f')e.target.dataset.m=e.target.value?'1':'';const f=e.target.form;if(f&&f.id==='sc'){cfg[e.target.name]=e.target.value.trim();try{localStorage.setItem(SK,JSON.stringify(cfg))}catch(x){}}if(f&&f.id==='bf'){S.ba[e.target.name]=e.target.type==='number'?(+e.target.value||0):e.target.value;save();$('#bap').innerHTML=baDoc();return}if(f&&f.id==='si'){const k=e.target.name;S.id[k]=e.target.type==='number'?(+e.target.value||0):e.target.value;save()}});
+document.addEventListener('input',e=>{if(e.target.name!=='items')return;const s=items(e.target.value).reduce((a,x)=>a+x.j,0);if(s>0)e.target.form.jumlah.value=s});
 document.addEventListener('submit',e=>{
   if(e.target.id!=='f')return;e.preventDefault();
   const o=Object.fromEntries(new FormData(e.target).entries());
