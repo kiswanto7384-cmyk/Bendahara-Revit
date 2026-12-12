@@ -85,60 +85,82 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}push()
 let S=load(),mon=new Date().getMonth(),tab='tx',editId=null,arm=null;
 
 /* ---------- pembukuan ---------- */
+const PJ=['PPN','PPh 4(2)','PPh 21','PPh 22','PPh 23','Pajak Daerah'];let alt=1;
 function rows(){
   const r=[];
   S.tx.forEach(t=>{
-    const j=+t.jumlah||0,v=t.via==='bank'?'n':'k';
-    const b={d:t.tgl,no:t.no,t:t.id,k:0,n:0,p:0,bi:0,bo:0,pj:'',u:t.uraian};
+    const j=+t.jumlah||0,v=t.via==='bank'?'n':'k',ad=+t.adm||0;
+    const b={d:t.tgl,no:t.no,t:t.id,k:0,n:0,p:0,bi:0,bo:0,pj:'',u:t.uraian,jb:'',nb:''};
     const add=o=>r.push(Object.assign({},b,o));
+    const adm=x=>{if(ad)add({u:'Biaya administrasi '+x+' atas '+t.uraian,n:-ad,bo:ad})};
     if(t.jenis==='terima')add({n:j,bi:j});
-    else if(t.jenis==='tarik')add({n:-j,k:j});
-    else if(t.jenis==='setor')add({k:-j,n:j});
+    else if(t.jenis==='tarik'){add({n:-j,bo:j});add({k:j,bi:j,u:'Penerimaan kas tunai dari penarikan rekening bank'})}
+    else if(t.jenis==='setor'){add({k:-j,bo:j});add({n:j,bi:j,u:'Penerimaan bank dari setor tunai: '+t.uraian})}
     else if(t.jenis==='bunga')add({n:j,bi:j});
     else if(t.jenis==='admin')add({n:-j,bo:j});
     else if(t.jenis==='belanja'){
       add({[v]:-j,bo:j});
-      [['PPN',t.ppn,'PPN'],['PPh',t.pph,t.jpph||'PPh 22']].forEach(x=>{const a=+x[1]||0;if(a)add({u:'Pungut '+x[0]+' – '+t.uraian,[v]:a,p:a,bi:a,pj:x[2]})});
+      const q=(n,a,p,jb,nb)=>{if(a)add({u:'Pungutan '+n+' atas '+t.uraian,[v]:a,p:a,bi:a,pj:p,jb,nb})};
+      q('PPN',+t.ppn,'PPN','Faktur Pajak',t.nbppn);
+      const pp=t.jpph||'PPh 22',jb=(pp==='PPh 22'||pp==='Pajak Daerah')?'Bukti Pungut':'Bukti Potong';
+      if(+t.pph)q(pp,+t.pph,pp,jb,t.nbpph);
+      else if(t.nol)add({u:'Pajak 0% ('+pp+') atas '+t.uraian+' (bukti potong tetap dibuat)',p:0,z:1,pj:pp,jb:'Bukti Potong',nb:t.nbpph});
+      adm('transfer bank');
     }
-    else if(t.jenis==='setorpajak')add({[v]:-j,p:-j,bo:j,pj:t.pj,u:t.uraian+(t.ntpn?' (NTPN '+t.ntpn+')':'')});
+    else if(t.jenis==='setorpajak'){add({[v]:-j,p:-j,bo:j,pj:t.pj,jb:t.pj==='Pajak Daerah'?'NTPD':'NTPN',nb:t.ntpn,u:t.uraian});adm('setor pajak')}
   });
-  return r.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.t-b.t);
+  r.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.t-b.t);
+  PJ.forEach(k=>{let s=r.filter(x=>x.pj===k&&x.p<0).reduce((a,x)=>a-x.p,0);r.filter(x=>x.pj===k&&x.p>0).forEach(x=>{if(s>=x.p)s-=x.p;else{x.un=1;s=0}})});
+  return r;
 }
 const F={bku:r=>r.bi-r.bo,bpk:r=>r.k,bank:r=>r.n,pajak:r=>r.p};
 const mkey=()=>S.id.tahun+'-'+String(mon+1).padStart(2,'0');
 const fd=d=>d?d.split('-').reverse().join('/'):'';
 function ledger(m){
-  const key=mkey(),f=F[m],all=rows();
-  let s=all.filter(r=>r.d.slice(0,7)<key).reduce((a,r)=>a+f(r),0);
-  const open=s,cur=all.filter(r=>r.d.slice(0,7)===key&&f(r)!==0);
-  let ti=0,to=0;
-  const pj=m==='pajak';
-  const head=['Tanggal','No. bukti','Uraian'].concat(pj?['Jenis pajak','Dipungut','Disetor']:['Penerimaan','Pengeluaran'],['Saldo']);
-  const col=head.length;
-  let body=`<tr><td></td><td></td><td colspan="${col-4}"><i>Saldo bulan lalu</i></td><td></td><td class="r"><b>${rp(open)}</b></td></tr>`;
-  if(!pj)body=`<tr><td></td><td></td><td><i>Saldo bulan lalu</i></td><td></td><td></td><td class="r"><b>${rp(open)}</b></td></tr>`;
-  else body=`<tr><td></td><td></td><td><i>Saldo bulan lalu</i></td><td></td><td></td><td></td><td class="r"><b>${rp(open)}</b></td></tr>`;
-  cur.forEach(r=>{
-    const x=f(r),i=x>0?x:0,o=x<0?-x:0;ti+=i;to+=o;s+=x;
-    body+=`<tr><td>${fd(r.d)}</td><td>${esc(r.no)}</td><td>${esc(r.u)}</td>${pj?`<td>${esc(r.pj)}</td>`:''}<td class="r">${i?rp(i):''}</td><td class="r">${o?rp(o):''}</td><td class="r">${rp(s)}</td></tr>`;
-  });
-  const sp=pj?4:3;
-  body+=`<tr class="sum"><td colspan="${sp}" style="text-align:right">Jumlah bulan ini</td><td class="r">${rp(ti)}</td><td class="r">${rp(to)}</td><td class="r">${rp(s)}</td></tr>`;
-  let extra='';
-  const upto=all.filter(r=>r.d.slice(0,7)<=key);
-  const sum=k=>upto.reduce((a,r)=>a+r[k],0);
-  if(m==='bku')extra=`<p style="margin:8px 0 2px"><b>Rincian saldo akhir bulan:</b></p><table class="idt"><tr><td>Kas tunai (BP Kas)</td><td>: Rp ${rp(sum('k'))}</td></tr><tr><td>Saldo bank (Buku Bank)</td><td>: Rp ${rp(sum('n'))}</td></tr><tr><td>Jumlah saldo BKU</td><td>: <b>Rp ${rp(sum('k')+sum('n'))}</b></td></tr><tr><td>Termasuk pajak belum disetor</td><td>: Rp ${rp(sum('p'))}</td></tr></table>`;
+  const key=mkey(),f=F[m],all=rows(),pj=m==='pajak',cur=all.filter(r=>r.d.slice(0,7)===key),prior=all.some(r=>r.d.slice(0,7)<key),pre=all.filter(r=>r.d.slice(0,7)<key);
+  const d1=key+'-01',ed=new Date(S.id.tahun,mon+1,0),edS=ed.toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'}),pink=' style="background:#f9c9d4"';
+  const upto=all.filter(r=>r.d.slice(0,7)<=key),sum=k=>upto.reduce((a,r)=>a+r[k],0);
+  let head,body='',s=0,ti=0,to=0,n=0,tail='',extra='';
+  if(pj&&alt===2){
+    head=['No','Tanggal','Uraian','No. Bukti','Jenis Bukti Pajak','Nomor Bukti Pajak'].concat(PJ);
+    const tot=PJ.map(k=>pre.filter(r=>r.pj===k).reduce((a,r)=>a+r.p,0));
+    if(prior)body+=`<tr><td>${++n}</td><td>${fd(d1)}</td><td>Saldo awal pajak belum disetor dari bulan sebelumnya</td><td>-</td><td>-</td><td>-</td>${tot.map(v=>`<td class="r">${rp(v)}</td>`).join('')}</tr>`;
+    cur.filter(r=>r.p!==0||r.z).forEach(r=>{const ix=PJ.indexOf(r.pj);tot[ix]+=r.p;body+=`<tr><td${r.un?pink:''}>${++n}</td><td>${fd(r.d)}</td><td>${esc(r.u)}</td><td>${esc(r.no)}</td><td>${esc(r.jb)}</td><td>${esc(r.nb)}</td>${PJ.map((k,x)=>`<td class="r">${x===ix?(r.p<0?'('+rp(-r.p)+')':rp(r.p)):''}</td>`).join('')}</tr>`});
+    tail=`<tr class="sum"><td colspan="6" style="text-align:right">Saldo</td>${tot.map(v=>`<td class="r">${rp(v)}</td>`).join('')}</tr>`;
+  }else{
+    head=['No','Tanggal','Uraian','No. Bukti'].concat(pj?['Jenis Bukti Pajak','Nomor Bukti Pajak','Jenis Pajak']:[],['Penerimaan (Rp)','Pengeluaran (Rp)','Saldo (Rp)']);
+    const line=(nc,d,u,b,mid,x)=>{const i=x>0?x:0,o=x<0?-x:0;ti+=i;to+=o;s+=x;body+=`<tr>${nc}<td>${fd(d)}</td><td>${esc(u)}</td><td>${esc(b)}</td>${mid}<td class="r">${i?rp(i):(pj&&x===0?'0':'')}</td><td class="r">${o?rp(o):''}</td><td class="r">${rp(s)}</td></tr>`};
+    if(prior){
+      if(pj)PJ.forEach(k=>line(`<td>${++n}</td>`,d1,'Saldo awal '+k+' belum disetor dari bulan sebelumnya','-','<td>-</td><td>-</td><td>'+k+'</td>',pre.filter(r=>r.pj===k).reduce((a,r)=>a+r.p,0)));
+      else line(`<td>${++n}</td>`,d1,'Saldo awal (saldo akhir bulan sebelumnya)','-','',pre.reduce((a,r)=>a+f(r),0));
+    }
+    cur.filter(r=>f(r)!==0||(pj&&r.z)).forEach(r=>line(`<td${r.un?pink:''}>${++n}</td>`,r.d,r.u,r.no,pj?`<td>${esc(r.jb)}</td><td>${esc(r.nb)}</td><td>${esc(r.pj)}</td>`:'',f(r)));
+    tail=`<tr class="sum"><td colspan="${pj?7:4}" style="text-align:right">Total</td><td class="r">${rp(ti)}</td><td class="r">${rp(to)}</td><td class="r">${rp(s)}</td></tr>`;
+  }
+  if(m==='bku'){
+    const hari=ed.toLocaleDateString('id-ID',{weekday:'long'}),bk=sum('n'),ks=sum('k'),df=s-bk-ks,pu=upto.reduce((a,r)=>a+(r.p>0?r.p:0),0),ps=upto.reduce((a,r)=>a+(r.p<0?-r.p:0),0);
+    extra=`<p style="margin:8px 0 2px">Pada hari ini ${hari}, tanggal ${edS}, Buku Kas Umum ditutup dengan keadaan/posisi buku sebagai berikut:</p><table class="idt"><tr><td width="260">Saldo Buku Kas Umum</td><td class="r">Rp ${rp(s)}</td></tr><tr><td>Terdiri dari:</td><td></td></tr><tr><td>1. Saldo Bank</td><td class="r">Rp ${rp(bk)}</td></tr><tr><td>2. Saldo Pembantu Kas Tunai</td><td class="r">Rp ${rp(ks)}</td></tr><tr><td><b>Perbedaan (harus Rp0)</b></td><td class="r"><b>${df===0?'-':rp(df)}</b></td></tr></table><p style="margin:8px 0 2px"><b>Rekapitulasi pajak (Buku Pembantu Pajak):</b></p><table class="idt"><tr><td width="260">Pajak dipungut/dipotong</td><td class="r">Rp ${rp(pu)}</td></tr><tr><td>Pajak disetor</td><td class="r">Rp ${rp(ps)}</td></tr><tr><td>Pajak belum disetor (termasuk dalam saldo BKU)</td><td class="r">Rp ${rp(pu-ps)}</td></tr></table><p style="font-size:10px">Pajak yang belum disetor masih berada di rekening bank/kas tunai dan wajib disetor pada bulan berikutnya.</p>`;
+  }
   if(pj){
-    const g={};upto.filter(r=>r.p).forEach(r=>{const k=r.pj||'-';g[k]=g[k]||{i:0,o:0};r.p>0?g[k].i+=r.p:g[k].o-=r.p});
-    extra=`<p style="margin:8px 0 2px"><b>Rekapitulasi sampai akhir bulan:</b></p><table class="t"><tr><th>Jenis pajak</th><th>Dipungut</th><th>Disetor</th><th>Belum disetor</th></tr>${Object.keys(g).map(k=>`<tr><td>${esc(k)}</td><td class="r">${rp(g[k].i)}</td><td class="r">${rp(g[k].o)}</td><td class="r">${rp(g[k].i-g[k].o)}</td></tr>`).join('')||'<tr><td colspan="4">Belum ada transaksi pajak</td></tr>'}</table>`;
+    const g={};PJ.forEach(k=>g[k]={i:0,o:0});upto.forEach(r=>{if(r.p>0)g[r.pj].i+=r.p;else if(r.p<0)g[r.pj].o-=r.p});
+    const tb=PJ.reduce((a,k)=>a+g[k].i-g[k].o,0);
+    extra=`<p style="margin:8px 0 2px"><b>Total pajak belum disetor (semua jenis): Rp ${rp(tb)}</b></p><table class="t"><tr><th>Jenis pajak</th><th>Dipungut</th><th>Disetor</th><th>Belum disetor</th></tr>${PJ.map(k=>`<tr><td>${k}</td><td class="r">${rp(g[k].i)}</td><td class="r">${rp(g[k].o)}</td><td class="r">${rp(g[k].i-g[k].o)}</td></tr>`).join('')}</table><p style="font-size:10px">Kolom No berwarna merah muda: pungutan/potongan yang belum ada setornya.</p>`;
   }
   return `<div class="doc"><h2>${NM[m]}</h2><p class="c">Bantuan Pemerintah Program Revitalisasi Satuan Pendidikan · Tahun Anggaran ${S.id.tahun}</p>
   <table class="idt"><tr><td width="130">Satuan pendidikan</td><td>: ${esc(S.id.sekolah)}</td></tr><tr><td>NPSN</td><td>: ${esc(S.id.npsn)}</td></tr><tr><td>Kabupaten/Kota</td><td>: ${esc(S.id.kab)}</td></tr><tr><td>Bulan</td><td>: ${BLN[mon]} ${S.id.tahun}</td></tr></table>
-  <table class="t" style="margin-top:8px"><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>${extra}${ttd()}</div>`;
+  <table class="t" style="margin-top:8px"><thead><tr>${head.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${body}${tail}</tbody></table>${extra}${ttd(edS)}</div>`;
 }
-function ttd(extra){
+function ttd(dt){
   const i=S.id,k=i.kota||'……………………';
-  return `<div class="ttd">${extra||''}<div>Mengetahui,<br>Kepala Sekolah<div class="sp"></div><b><u>${esc(i.kepsek)||'……………………'}</u></b><br>NIP. ${esc(i.nipk)||'…………………'}</div><div>${esc(k)}, ……………… ${S.id.tahun}<br>Bendahara<div class="sp"></div><b><u>${esc(i.bend)||'……………………'}</u></b><br>NIP. ${esc(i.nipb)||'…………………'}</div></div>`;
+  return `<div class="ttd"><div>Mengetahui,<br>Kepala Sekolah<div class="sp"></div><b><u>${esc(i.kepsek)||'……………………'}</u></b><br>NIP. ${esc(i.nipk)||'…………………'}</div><div><br>Ketua P2SP<div class="sp"></div><b><u>${esc(i.ketua)||'……………………'}</u></b></div><div>${esc(k)}, ${dt||'……………… '+S.id.tahun}<br>Bendahara<div class="sp"></div><b><u>${esc(i.bend)||'……………………'}</u></b><br>NIP. ${esc(i.nipb)||'…………………'}</div></div>`;
+}
+const KD={terima:'TF',tarik:'CEK',setorpajak:'BPN'};
+function autono(){
+  const f=$('#f');if(!f||editId||f.no.dataset.m==='1')return;
+  const j=f.jenis.value;let c=KD[j];if(j==='belanja')c=$('#kd').value;if(j==='setorpajak'&&f.pj.value==='Pajak Daerah')c='BPD';
+  if(!c||!f.tgl.value){f.no.value='';return}
+  const pre=c+'-'+f.tgl.value.slice(5,7)+'-';let mx=0;S.tx.forEach(x=>{if(x.no&&x.no.startsWith(pre))mx=Math.max(mx,+x.no.slice(pre.length)||0)});
+  f.no.value=pre+String(mx+1).padStart(3,'0');
 }
 /* ---------- nota ---------- */
 const sat=['','satu','dua','tiga','empat','lima','enam','tujuh','delapan','sembilan','sepuluh','sebelas'];
@@ -234,7 +256,7 @@ function txView(){
   return `<details class="card"${editId||!list.length?' open':''}><summary><b>${editId?'Ubah transaksi':'Catat transaksi baru'}</b></summary><form id="f" style="margin-top:10px">
   <label>Jenis transaksi<select name="jenis">${sel('jenis',JN,'belanja')}</select></label>
   <label>Tanggal<input type="date" name="tgl" required value="${t?t.tgl:(today.slice(0,7)===key?today:key+'-01')}"></label>
-  <label>No. bukti<input name="no" value="${v('no')}"></label>
+  <label data-j="belanja">Jenis bukti<select id="kd"><option>KW</option><option>NT</option><option>SPL</option></select></label><label>No. bukti (otomatis KODE-BB-NNN)<input name="no" value="${v('no')}"${t?' data-m="1"':''}></label>
   <label class="w">Uraian<input name="uraian" required value="${v('uraian')}"></label>
   <label data-j="belanja setorpajak">Dibayar dari<select name="via">${sel('via',{kas:'Kas tunai',bank:'Bank'},'kas')}</select></label>
   <label data-j="belanja">Penyedia / toko<input name="penyedia" value="${v('penyedia')}"></label>
@@ -243,12 +265,12 @@ function txView(){
   <label class="w" data-j="belanja">Rincian barang (opsional) – satu baris per barang: nama | jumlah | satuan | harga satuan<textarea name="items" rows="3" placeholder="Semen 50 kg | 20 | sak | 65000">${v('items')}</textarea></label>
   <label>Jumlah (Rp) – otomatis dari rincian bila diisi<input type="number" name="jumlah" min="0" step="any" value="${v('jumlah')}"></label>
   <label data-j="belanja">Tarif PPN<select id="tppn"><option value="0">Tanpa PPN</option><option value="11">11%</option></select></label>
-  <label data-j="belanja">Tarif PPh<select id="tpph"><option value="0">Tanpa PPh</option><option>0.5</option><option>1.5</option><option>2</option><option>3</option><option>4</option></select></label>
-  <label data-j="belanja">Jenis PPh<select name="jpph">${sel('jpph',{'PPh 21':'PPh 21','PPh 22':'PPh 22','PPh 23':'PPh 23','PPh 4(2)':'PPh Final 4(2)'},'PPh 22')}</select></label>
+  <label data-j="belanja">Tarif PPh<select id="tpph"><option value="0">Tanpa PPh</option><option>0.5</option><option>0.75</option><option>1.5</option><option>2</option><option>2.5</option><option>3</option><option>3.5</option><option>4</option><option>5</option><option>6</option></select></label>
+  <label data-j="belanja">Jenis PPh<select name="jpph">${sel('jpph',{'PPh 21':'PPh 21','PPh 22':'PPh 22','PPh 23':'PPh 23','PPh 4(2)':'PPh Final 4(2)','Pajak Daerah':'Pajak Daerah (PBJT)'},'PPh 22')}</select></label>
   <label data-j="belanja">PPN dipungut (Rp)<input type="number" name="ppn" min="0" step="any" value="${v('ppn')}"></label>
-  <label data-j="belanja">PPh dipungut (Rp)<input type="number" name="pph" min="0" step="any" value="${v('pph')}"></label>
-  <label data-j="setorpajak">Jenis pajak disetor<select name="pj">${sel('pj',{PPN:'PPN','PPh 21':'PPh 21','PPh 22':'PPh 22','PPh 23':'PPh 23','PPh 4(2)':'PPh Final 4(2)'},'PPN')}</select></label>
-  <label data-j="setorpajak">NTPN<input name="ntpn" value="${v('ntpn')}"></label>
+  <label data-j="belanja">PPh dipungut (Rp)<input type="number" name="pph" min="0" step="any" value="${v('pph')}"></label><label data-j="belanja">No. Faktur Pajak (PPN)<input name="nbppn" value="${v('nbppn')}"></label><label data-j="belanja">No. Bukti Pungut/Potong (PPh)<input name="nbpph" value="${v('nbpph')}"></label><label class="w" data-j="belanja" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="nol" value="1"${t&&t.nol?' checked':''}>Catat pajak Rp0 di Buku Pajak (upah harian tarif 0%; bukti potong tetap dibuat)</label><label data-j="belanja setorpajak">Biaya admin bank (Rp), dicatat baris terpisah<input type="number" name="adm" min="0" step="any" value="${v('adm')}"></label>
+  <label data-j="setorpajak">Jenis pajak disetor<select name="pj">${sel('pj',{PPN:'PPN','PPh 21':'PPh 21','PPh 22':'PPh 22','PPh 23':'PPh 23','PPh 4(2)':'PPh Final 4(2)','Pajak Daerah':'Pajak Daerah (PBJT)'},'PPN')}</select></label>
+  <label data-j="setorpajak">NTPN / NTPD<input name="ntpn" value="${v('ntpn')}"></label>
   <div class="bar w" style="grid-column:1/-1"><button class="pri">Simpan transaksi</button><button type="button" class="sec" data-a="hit" data-j="belanja">Hitung pajak dari tarif</button>${editId?'<button type="button" class="sec" data-a="bt">Batal</button>':''}</div>
   </form></details>
   <div class="card"><b>Transaksi ${BLN[mon]} ${S.id.tahun}</b><div class="scroll"><table class="l" style="margin-top:8px"><tr><th>Tanggal</th><th>No. bukti</th><th>Jenis</th><th>Uraian</th><th class="r">Jumlah</th><th></th></tr>
@@ -266,10 +288,10 @@ function R(){
   $('#mon').innerHTML=BLN.map((b,k)=>`<button class="chip${k===mon?' on':''}" data-a="m" data-i="${k}" title="${b}">${b.slice(0,3)}</button>`).join('');
   $('#tabs').innerHTML=[['tx','Transaksi'],['bku','Buku Kas Umum'],['bpk','BP Kas Tunai'],['bank','Buku Bank'],['pajak','Buku Pajak'],['keg','BP Kegiatan'],['ba','BA Kas'],['set','Pengaturan']].map(t=>`<button class="tab${t[0]===tab?' on':''}${t[0]==='pajak'?' g':''}" data-a="t" data-t="${t[0]}">${t[1]}</button>`).join('');
   $('#stats').innerHTML=stats();
-  $('#view').innerHTML=tab==='tx'?txView():tab==='set'?setView():tab==='keg'?kegView():tab==='ba'?baView():`<div class="bar"><button class="pri" data-a="pl">Cetak ${NM[tab].toLowerCase()} ${BLN[mon]}</button></div><div class="sheet">${ledger(tab)}</div>`;
+  $('#view').innerHTML=tab==='tx'?txView():tab==='set'?setView():tab==='keg'?kegView():tab==='ba'?baView():`<div class="bar"><button class="pri" data-a="pl">Cetak ${NM[tab].toLowerCase()} ${BLN[mon]}</button>${tab==='pajak'?`<button class="sec" data-a="alt">Format: ${alt===1?'Alternatif 1 (kolom jenis pajak)':'Alternatif 2 (kolom per jenis pajak)'} – ganti</button>`:''}</div><div class="sheet">${ledger(tab)}</div>`;
   toggle();
 }
-function toggle(){const f=$('#f');if(!f)return;const j=f.jenis.value;f.querySelectorAll('[data-j]').forEach(e=>e.style.display=e.dataset.j.split(' ').includes(j)?'':'none')}
+function toggle(){const f=$('#f');if(!f)return;const j=f.jenis.value;f.querySelectorAll('[data-j]').forEach(e=>e.style.display=e.dataset.j.split(' ').includes(j)?'':'none');autono()}
 function hitung(){
   const f=$('#f');let tot=items(f.items.value).reduce((a,x)=>a+x.j,0)||+f.jumlah.value||0;
   const tp=+$('#tppn').value,th=+$('#tpph').value;
@@ -280,6 +302,7 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=+b.dataset.id;
   if(a==='m'){mon=+b.dataset.i;editId=null;R()}
   else if(a==='t'){tab=b.dataset.t;editId=null;R()}
+  else if(a==='alt'){alt=alt===1?2:1;R()}
   else if(a==='pl')pr(ledger(tab),'landscape');
   else if(a==='nota')pr(nota(S.tx.find(x=>x.id===id)),'portrait');
   else if(a==='ubah'){editId=id;R();$('#f').scrollIntoView()}
@@ -293,13 +316,15 @@ document.addEventListener('click',e=>{
   else if(a==='pul'){try{const j=JSON.parse($('#bk').value);if(!j.tx||!j.id)throw 0;S=j;save();R()}catch(x){alert('Data cadangan tidak valid.')}}
   else if(a==='rst'){if(arm==='rst'){S=JSON.parse(JSON.stringify(DEF));arm=null;save();R()}else{arm='rst';b.textContent='Yakin hapus semua?'}}
 });
-document.addEventListener('change',e=>{if(e.target.name==='jenis')toggle()});
-document.addEventListener('input',e=>{const f=e.target.form;if(f&&f.id==='sc'){cfg[e.target.name]=e.target.value.trim();try{localStorage.setItem(SK,JSON.stringify(cfg))}catch(x){}}if(f&&f.id==='bf'){S.ba[e.target.name]=e.target.type==='number'?(+e.target.value||0):e.target.value;save();$('#bap').innerHTML=baDoc();return}if(f&&f.id==='si'){const k=e.target.name;S.id[k]=e.target.type==='number'?(+e.target.value||0):e.target.value;save()}});
+document.addEventListener('change',e=>{const n=e.target.name;if(n==='jenis')toggle();else if(n==='tgl'||n==='pj'||e.target.id==='kd')autono()});
+document.addEventListener('input',e=>{if(e.target.name==='no'&&e.target.form&&e.target.form.id==='f')e.target.dataset.m=e.target.value?'1':'';const f=e.target.form;if(f&&f.id==='sc'){cfg[e.target.name]=e.target.value.trim();try{localStorage.setItem(SK,JSON.stringify(cfg))}catch(x){}}if(f&&f.id==='bf'){S.ba[e.target.name]=e.target.type==='number'?(+e.target.value||0):e.target.value;save();$('#bap').innerHTML=baDoc();return}if(f&&f.id==='si'){const k=e.target.name;S.id[k]=e.target.type==='number'?(+e.target.value||0):e.target.value;save()}});
 document.addEventListener('submit',e=>{
   if(e.target.id!=='f')return;e.preventDefault();
   const o=Object.fromEntries(new FormData(e.target).entries());
   if(o.jenis==='belanja'){const s=items(o.items).reduce((a,x)=>a+x.j,0);if(s>0)o.jumlah=s}
   o.jumlah=+o.jumlah||0;
+  if(o.no&&!/^[A-Z]{2,3}-\d{2}-\d{3}$/.test(o.no)&&!confirm('Format nomor bukti sebaiknya KODE-BB-NNN, contoh KW-07-001. Tetap simpan?'))return;
+  if(o.no&&S.tx.some(x=>x.no===o.no&&x.id!==editId)&&!confirm('Nomor bukti '+o.no+' sudah dipakai transaksi lain. Tetap simpan?'))return;
   if(!o.jumlah){alert('Isi jumlah (Rp) atau rincian barang.');return}
   if(editId){const k=S.tx.findIndex(x=>x.id===editId);o.id=editId;S.tx[k]=o;editId=null}else{o.id=Date.now();S.tx.push(o)}
   if(o.tgl)mon=Math.max(0,Math.min(11,+o.tgl.slice(5,7)-1));
