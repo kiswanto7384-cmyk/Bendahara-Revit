@@ -57,6 +57,12 @@ table.l th{background:var(--pr2)}
 .doc .kop b{font-size:14px;display:block}
 .doc .nt{font-size:12px}
 .doc .nt h2{font-size:17px;margin:6px 0}
+.doc.bast{break-after:page}.doc.bast:last-child{break-after:auto}
+.doc .foto{display:grid;gap:3mm;margin-top:3mm}
+.doc .foto figure{margin:0;border:1px solid #000;padding:1mm;display:flex;flex-direction:column;min-width:0;min-height:0;break-inside:avoid}
+.doc .foto img{flex:1;min-height:0;width:100%;object-fit:contain}
+.doc .foto figcaption{text-align:center;font-size:10px}
+.lf{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}.lf input{flex:1;min-width:140px}
 .doc .box{border:1px solid #000;padding:6px 8px;margin-top:8px}
 @media print{#app{display:none!important}#pa{display:block!important}body{background:#fff}:root{padding:0}}
 @media (max-width:600px){.wrap{padding:8px}}
@@ -185,7 +191,72 @@ function nota(t){
   <p>Barang/jasa tersebut telah diterima dengan baik dan lengkap.</p>
   <div class="ttd"><div>Penyedia / penerima<div class="sp"></div><b><u>${esc(t.penyedia)||'……………………'}</u></b></div><div>Ketua P2SP<div class="sp"></div><b><u>${esc(i.ketua)||'……………………'}</u></b></div><div>Bendahara<div class="sp"></div><b><u>${esc(i.bend)||'……………………'}</u></b><br>NIP. ${esc(i.nipb)||'…………………'}</div><div>Mengetahui,<br>Kepala Sekolah<div class="sp"></div><b><u>${esc(i.kepsek)||'……………………'}</u></b><br>NIP. ${esc(i.nipk)||'…………………'}</div></div></div>`;
 }
-function pr(html,o){$('#pa').innerHTML=html;$('#pg').textContent='@page{size:A4 '+o+';margin:14mm}';setTimeout(()=>window.print(),60)}
+function pr(html,o){$('#pa').innerHTML=html;$('#pg').textContent='@page{size:A4 '+o+';margin:14mm}';Promise.all([...$('#pa').querySelectorAll('img')].map(m=>m.decode().catch(()=>{}))).then(()=>setTimeout(()=>window.print(),60))}
+
+/* ---------- lampiran: foto BAST & dokumen nota ---------- */
+let lamp=null,lmsg='',sibuk=false,per=4,prev='';
+const arr=s=>{try{return JSON.parse(s)||[]}catch(e){return[]}};
+const cache={};
+function lampView(){
+  const t=S.tx.find(x=>x.id===lamp);if(!t)return'';
+  const baris=(g,f,k)=>`<div class="lf"><span>${k+1}.</span>${g==='foto'?`<input data-cap="${k}" value="${esc(f.k)}" placeholder="Keterangan foto (mis. Semen 20 sak)">`:`<span>${esc(f.n)}</span>`}<button class="sm" data-a="lihat" data-g="${g}" data-k="${k}">Lihat</button><button class="sm d" data-a="hf" data-g="${g}" data-k="${k}">${arm===g+k?'Yakin hapus?':'Hapus'}</button></div>`;
+  const foto=arr(t.foto),dok=arr(t.dok);
+  return `<div class="card" id="lp"><b>Lampiran ${esc(t.no)} – ${esc(t.uraian)}</b> <button class="sm" data-a="tutup">Tutup</button><p class="sub" role="status">${esc(lmsg||'Semua lampiran opsional. Disimpan di Google Drive Anda.')}</p>
+  <label>Tambah foto barang (BAST), boleh pilih beberapa<input type="file" accept="image/*" multiple data-up="foto"${sibuk?' disabled':''}></label>${foto.map((f,k)=>baris('foto',f,k)).join('')}
+  ${foto.length?`<div class="lf"><label>Foto per halaman A4<select id="per">${[2,4,6].map(n=>`<option${n===per?' selected':''}>${n}</option>`).join('')}</select></label><button class="pri" data-a="bast"${sibuk?' disabled':''}>Cetak BAST</button></div>`:''}
+  <label style="margin-top:10px">Simpan dokumen nota / kwitansi (foto atau PDF, maks. 5 MB)<input type="file" accept="image/*,application/pdf" multiple data-up="dok"${sibuk?' disabled':''}></label>${dok.map((f,k)=>baris('dok',f,k)).join('')}
+  ${prev}</div>`;
+}
+const dataUrl=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(f)});
+async function kecilkan(file){
+  const img=new Image(),u=URL.createObjectURL(file);img.src=u;await img.decode();
+  const s=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');
+  c.width=img.width*s;c.height=img.height*s;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+  URL.revokeObjectURL(u);return c.toDataURL('image/jpeg',.8);
+}
+async function unggah(g,files){
+  if(!cfg.url){lmsg='Hubungkan Google Sheet dulu di menu Pengaturan.';R();return}
+  const id=lamp;sibuk=true;let n=0;
+  try{for(const f of files){
+    lmsg=`Mengunggah ${++n} dari ${files.length}…`;R();
+    const pdf=f.type==='application/pdf';
+    if(pdf&&f.size>5e6)throw new Error(f.name+' lebih dari 5 MB');
+    const url=pdf?await dataUrl(f):await kecilkan(f),mime=pdf?f.type:'image/jpeg';
+    const name=pdf?f.name:f.name.replace(/\.\w+$/,'')+'.jpg';
+    const t0=S.tx.find(x=>x.id===id);
+    const r=await call({action:'upload',name:(t0.no||id)+'_'+g+'_'+name,mime,data:url.split(',')[1]});
+    if(!r.ok)throw new Error(r.error==='Aksi tidak dikenal'?'Apps Script masih versi lama, perbarui Code.gs lalu deploy versi baru':r.error);
+    const t=S.tx.find(x=>x.id===id);
+    t[g]=JSON.stringify(arr(t[g]).concat(g==='foto'?{id:r.id,k:''}:{id:r.id,n:name}));
+    cache[r.id]=url;save();
+  }lmsg='Lampiran tersimpan.'}catch(e){lmsg='Gagal mengunggah: '+e.message}
+  sibuk=false;R();
+}
+async function ambil(id){
+  if(!cache[id]){const r=await call({action:'file',id});if(!r.ok)throw new Error(r.error);cache[id]='data:'+r.mime+';base64,'+r.data}
+  return cache[id];
+}
+async function lihat(f){
+  lmsg='Membuka berkas…';R();
+  try{const u=await ambil(f.id);prev=`<p><a href="${u}" download="${esc(f.n||'foto-'+(f.k||'barang')+'.jpg')}">Unduh berkas ini</a></p>`+(u.startsWith('data:image')?`<img src="${u}" alt="Pratinjau lampiran" style="max-width:100%">`:'');lmsg=''}
+  catch(e){lmsg='Gagal membuka: '+e.message}R();
+}
+async function cetakBast(){
+  const t=S.tx.find(x=>x.id===lamp),foto=arr(t.foto),i=S.id;
+  lmsg='Menyiapkan foto…';R();
+  try{
+    const src=[];for(const f of foto)src.push(await ambil(f.id));
+    const kol=per===2?1:2,baris=per===6?3:2,tinggi=per===6?59:90,hal=Math.ceil(foto.length/per);
+    let html='';
+    for(let p=0;p<hal;p++){
+      html+=`<div class="doc bast"><div class="kop"><b>${esc(i.sekolah.toUpperCase())}</b>NPSN ${esc(i.npsn)} · ${esc(i.kab)}<br>Program Revitalisasi Satuan Pendidikan TA ${i.tahun}</div><h2>BERITA ACARA SERAH TERIMA BARANG</h2><p class="c">Halaman ${p+1} dari ${hal}</p>
+      <table class="idt"><tr><td width="120">No. bukti / tanggal</td><td>: ${esc(t.no)||'-'} / ${fd(t.tgl)}</td></tr><tr><td>Penyedia</td><td>: ${esc(t.penyedia)||'-'}</td></tr><tr><td>Uraian</td><td>: ${esc(t.uraian)}</td></tr></table>
+      <div class="foto" style="grid-template-columns:repeat(${kol},1fr);grid-template-rows:repeat(${baris},${tinggi}mm)">${foto.slice(p*per,(p+1)*per).map((f,k)=>`<figure><img src="${src[p*per+k]}" alt=""><figcaption>Foto ${p*per+k+1}${f.k?': '+esc(f.k):''}</figcaption></figure>`).join('')}</div>
+      <div class="ttd" style="margin-top:4mm">${[['Yang menyerahkan,<br>Penyedia',t.penyedia],['Yang menerima,<br>Ketua P2SP',i.ketua],['<br>Bendahara',i.bend],['Mengetahui,<br>Kepala Sekolah',i.kepsek]].map(x=>`<div>${x[0]}<div class="sp"></div><b><u>${esc(x[1])||'……………………'}</u></b></div>`).join('')}</div></div>`;
+    }
+    lmsg='';R();pr(html,'portrait');
+  }catch(e){lmsg='Gagal menyiapkan BAST: '+e.message;R()}
+}
 
 /* ---------- Google Sheet ---------- */
 const SK='bendahara-p2sp-sync';
@@ -253,7 +324,7 @@ function txView(){
   const v=(k,d)=>esc(t?t[k]:(d==null?'':d));
   const sel=(k,o,d)=>Object.keys(o).map(x=>`<option value="${x}"${(t?t[k]:d)===x?' selected':''}>${o[x]}</option>`).join('');
   const list=S.tx.filter(x=>x.tgl.slice(0,7)===key).sort((a,b)=>a.tgl<b.tgl?-1:a.tgl>b.tgl?1:a.id-b.id);
-  return `<details class="card"${editId||!list.length?' open':''}><summary><b>${editId?'Ubah transaksi':'Catat transaksi baru'}</b></summary><form id="f" style="margin-top:10px">
+  return `${lampView()}<details class="card"${editId||!list.length?' open':''}><summary><b>${editId?'Ubah transaksi':'Catat transaksi baru'}</b></summary><form id="f" style="margin-top:10px">
   <label>Jenis transaksi<select name="jenis">${sel('jenis',JN,'belanja')}</select></label>
   <label>Tanggal<input type="date" name="tgl" required value="${t?t.tgl:(today.slice(0,7)===key?today:key+'-01')}"></label>
   <label data-j="belanja">Jenis bukti<select id="kd"><option>KW</option><option>NT</option><option>SPL</option></select></label><label>No. bukti (otomatis KODE-BB-NNN)<input name="no" value="${v('no')}"${t?' data-m="1"':''}></label>
@@ -274,7 +345,7 @@ function txView(){
   <div class="bar w" style="grid-column:1/-1"><button class="pri">Simpan transaksi</button><button type="button" class="sec" data-a="hit" data-j="belanja">Hitung pajak dari tarif</button>${editId?'<button type="button" class="sec" data-a="bt">Batal</button>':''}</div>
   </form></details>
   <div class="card"><b>Transaksi ${BLN[mon]} ${S.id.tahun}</b><div class="scroll"><table class="l" style="margin-top:8px"><tr><th>Tanggal</th><th>No. bukti</th><th>Jenis</th><th>Uraian</th><th class="r">Jumlah</th><th></th></tr>
-  ${list.map(x=>`<tr><td>${fd(x.tgl)}</td><td>${esc(x.no)}</td><td>${JN[x.jenis]}${x.jenis==='belanja'||x.jenis==='setorpajak'?' ('+(x.via==='bank'?'bank':'tunai')+')':''}</td><td>${esc(x.uraian)}</td><td class="r">${rp(+x.jumlah||0)}</td><td class="r"><span style="display:inline-flex;gap:4px">${x.jenis==='belanja'?`<button class="sm" data-a="nota" data-id="${x.id}">Cetak nota</button>`:''}<button class="sm" data-a="ubah" data-id="${x.id}">Ubah</button><button class="sm d" data-a="hapus" data-id="${x.id}">${arm===x.id?'Yakin hapus?':'Hapus'}</button></span></td></tr>`).join('')||'<tr><td colspan="6" class="empty">Belum ada transaksi bulan ini. Mulai dengan mencatat penerimaan dana bantuan (masuk ke bank).</td></tr>'}</table></div></div>`;
+  ${list.map(x=>`<tr><td>${fd(x.tgl)}</td><td>${esc(x.no)}</td><td>${JN[x.jenis]}${x.jenis==='belanja'||x.jenis==='setorpajak'?' ('+(x.via==='bank'?'bank':'tunai')+')':''}</td><td>${esc(x.uraian)}</td><td class="r">${rp(+x.jumlah||0)}</td><td class="r"><span style="display:inline-flex;gap:4px">${x.jenis==='belanja'?`<button class="sm" data-a="nota" data-id="${x.id}">Cetak nota</button>`:''}${x.jenis==='belanja'?`<button class="sm" data-a="lamp" data-id="${x.id}">BAST &amp; nota (${arr(x.foto).length+arr(x.dok).length})</button>`:''}<button class="sm" data-a="ubah" data-id="${x.id}">Ubah</button><button class="sm d" data-a="hapus" data-id="${x.id}">${arm===x.id?'Yakin hapus?':'Hapus'}</button></span></td></tr>`).join('')||'<tr><td colspan="6" class="empty">Belum ada transaksi bulan ini. Mulai dengan mencatat penerimaan dana bantuan (masuk ke bank).</td></tr>'}</table></div></div>`;
 }
 function setView(){
   const F2=[['sekolah','Nama satuan pendidikan'],['npsn','NPSN'],['kab','Kabupaten/Kota'],['kota','Tempat penandatanganan'],['tahun','Tahun anggaran','number'],['pagu','Pagu bantuan (Rp)','number'],['kepsek','Kepala sekolah'],['nipk','NIP kepala sekolah'],['bend','Bendahara'],['nipb','NIP bendahara'],['ketua','Ketua P2SP'],['keg','Daftar kegiatan dan anggaran – satu baris: nama | anggaran','area']];
@@ -305,6 +376,11 @@ document.addEventListener('click',e=>{
   else if(a==='alt'){alt=alt===1?2:1;R()}
   else if(a==='pl')pr(ledger(tab),'landscape');
   else if(a==='nota')pr(nota(S.tx.find(x=>x.id===id)),'portrait');
+  else if(a==='lamp'){lamp=id;lmsg=prev='';R();$('#lp').scrollIntoView()}
+  else if(a==='tutup'){lamp=null;R()}
+  else if(a==='bast')cetakBast();
+  else if(a==='lihat'||a==='hf'){const t=S.tx.find(x=>x.id===lamp),g=b.dataset.g,k=+b.dataset.k,l=arr(t[g]);
+    if(a==='lihat')lihat(l[k]);else{if(arm===g+k){l.splice(k,1);t[g]=JSON.stringify(l);arm=null;prev='';save()}else arm=g+k;R()}}
   else if(a==='ubah'){editId=id;R();$('#f').scrollIntoView()}
   else if(a==='bt'){editId=null;R()}
   else if(a==='hapus'){if(arm===id){S.tx=S.tx.filter(x=>x.id!==id);arm=null;save()}else arm=id;R()}
@@ -316,7 +392,11 @@ document.addEventListener('click',e=>{
   else if(a==='pul'){try{const j=JSON.parse($('#bk').value);if(!j.tx||!j.id)throw 0;S=j;save();R()}catch(x){alert('Data cadangan tidak valid.')}}
   else if(a==='rst'){if(arm==='rst'){S=JSON.parse(JSON.stringify(DEF));arm=null;save();R()}else{arm='rst';b.textContent='Yakin hapus semua?'}}
 });
-document.addEventListener('change',e=>{const n=e.target.name;if(n==='jenis')toggle();else if(n==='tgl'||n==='pj'||e.target.id==='kd')autono()});
+document.addEventListener('change',e=>{const d=e.target.dataset;
+  if(d.up){if(e.target.files.length)unggah(d.up,[...e.target.files]);return}
+  if(e.target.id==='per'){per=+e.target.value;return}
+  if(d.cap!==undefined){const t=S.tx.find(x=>x.id===lamp),l=arr(t.foto);l[+d.cap].k=e.target.value;t.foto=JSON.stringify(l);save();return}
+  const n=e.target.name;if(n==='jenis')toggle();else if(n==='tgl'||n==='pj'||e.target.id==='kd')autono()});
 document.addEventListener('input',e=>{if(e.target.name==='no'&&e.target.form&&e.target.form.id==='f')e.target.dataset.m=e.target.value?'1':'';const f=e.target.form;if(f&&f.id==='sc'){cfg[e.target.name]=e.target.value.trim();try{localStorage.setItem(SK,JSON.stringify(cfg))}catch(x){}}if(f&&f.id==='bf'){S.ba[e.target.name]=e.target.type==='number'?(+e.target.value||0):e.target.value;save();$('#bap').innerHTML=baDoc();return}if(f&&f.id==='si'){const k=e.target.name;S.id[k]=e.target.type==='number'?(+e.target.value||0):e.target.value;save()}});
 document.addEventListener('input',e=>{if(e.target.name!=='items')return;const s=items(e.target.value).reduce((a,x)=>a+x.j,0);if(s>0)e.target.form.jumlah.value=s});
 document.addEventListener('submit',e=>{
@@ -327,7 +407,7 @@ document.addEventListener('submit',e=>{
   if(o.no&&!/^[A-Z]{2,3}-\d{2}-\d{3}$/.test(o.no)&&!confirm('Format nomor bukti sebaiknya KODE-BB-NNN, contoh KW-07-001. Tetap simpan?'))return;
   if(o.no&&S.tx.some(x=>x.no===o.no&&x.id!==editId)&&!confirm('Nomor bukti '+o.no+' sudah dipakai transaksi lain. Tetap simpan?'))return;
   if(!o.jumlah){alert('Isi jumlah (Rp) atau rincian barang.');return}
-  if(editId){const k=S.tx.findIndex(x=>x.id===editId);o.id=editId;S.tx[k]=o;editId=null}else{o.id=Date.now();S.tx.push(o)}
+  if(editId){const k=S.tx.findIndex(x=>x.id===editId);o.id=editId;o.foto=S.tx[k].foto||'';o.dok=S.tx[k].dok||'';S.tx[k]=o;editId=null}else{o.id=Date.now();S.tx.push(o)}
   if(o.tgl)mon=Math.max(0,Math.min(11,+o.tgl.slice(5,7)-1));
   save();R();
 });
