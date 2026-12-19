@@ -1,4 +1,4 @@
-[README.md](https://github.com/user-attachments/files/36071938/README.md)
+[README.md](https://github.com/user-attachments/files/36583751/README.md)
 # Aplikasi Bendahara Revitalisasi Satuan Pendidikan
 
 Aplikasi web statis (satu file `index.html`) untuk bendahara Program Revitalisasi Satuan Pendidikan:
@@ -32,3 +32,10 @@ Isian URL dan token disimpan per browser, jadi isi ulang di setiap perangkat.
 - Jika koneksi putus, data tetap di browser dan dikirim pada kunjungan berikutnya.
 - Tab Pengaturan menyediakan kotak cadangan JSON sebagai pengaman tambahan.
 - Tarif pajak dan format kolom perlu dicocokkan dengan juknis revitalisasi yang berlaku untuk sekolah Anda.
+
+## Pembaruan: Kalkulator Pajak terpadu
+Di tab **Transaksi > Belanja**, pilih *Kategori belanja – Kalkulator Pajak*: Beli Barang & Operasional, Sewa Alat Kerja,
+Jasa Konstruksi, Honorarium, Upah Tenaga Kerja (TER PMK 168/2023), atau Konsumsi (PBJT/katering). Pajak, jumlah belanja,
+uraian buku, dan pencatatan di BKU/BPKT/BB/BPP dihitung otomatis mengikuti file Kalkulator Pajak dan contoh laporan.
+Atur status sekolah (Negeri/Swasta) dan tarif di **Pengaturan > Pajak**. Setor pajak dipilih dari pungutan yang belum disetor.
+Ganti `Code.gs` dengan versi terbaru (menyimpan semua field + lampiran) lalu deploy versi baru.
