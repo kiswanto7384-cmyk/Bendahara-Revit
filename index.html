@@ -64,6 +64,8 @@ table.l th{background:var(--pr2)}
 .doc .foto figcaption{text-align:center;font-size:10px}
 .lf{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}.lf input{flex:1;min-width:140px}
 .doc .box{border:1px solid #000;padding:6px 8px;margin-top:8px}
+.kgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:4px}
+#kal{border:1px dashed var(--ln);border-radius:6px;padding:10px;margin-top:2px}
 @media print{#app{display:none!important}#pa{display:block!important}body{background:#fff}:root{padding:0}}
 @media (max-width:600px){.wrap{padding:8px}}
 </style></head>
@@ -85,39 +87,184 @@ const BLN=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','S
 const JN={terima:'Penerimaan dana bantuan',tarik:'Tarik tunai dari bank',setor:'Setor tunai ke bank',belanja:'Belanja',setorpajak:'Setor pajak',bunga:'Jasa giro / bunga bank',admin:'Biaya admin / pajak bunga bank'};
 const NM={bku:'BUKU KAS UMUM',bpk:'BUKU PEMBANTU KAS TUNAI',bank:'BUKU BANK',pajak:'BUKU PEMBANTU PAJAK'};
 const KEY='bendahara-p2sp-v1';
-const DEF={id:{sekolah:'SDN 165 Tanjung Jabung Barat',npsn:'10501916',kab:'Tanjung Jabung Barat',kota:'',tahun:2026,pagu:371796163,kepsek:'',nipk:'',bend:'',nipb:'',ketua:'',keg:'Persiapan dan perizinan | 0\nBahan bangunan | 0\nUpah tenaga kerja | 0\nPerabot dan peralatan | 0\nBiaya lain-lain | 0'},tx:[],ba:{}};
+const DEF={id:{sekolah:'SDN 165 Tanjung Jabung Barat',npsn:'10501916',kab:'Tanjung Jabung Barat',kota:'',tahun:2026,pagu:371796163,status:'Negeri',tppn:11,t22:1.5,t22s:0.5,t23:2,tpbjt:10,t21:5,kepsek:'',nipk:'',bend:'',nipb:'',ketua:'',keg:'Persiapan dan perizinan | 0\nBahan bangunan | 0\nUpah tenaga kerja | 0\nPerabot dan peralatan | 0\nBiaya lain-lain | 0'},tx:[],ba:{}};
 function load(){try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&j.tx&&j.id){j.id=Object.assign({},DEF.id,j.id);j.ba=j.ba||{};return j}}catch(e){}return JSON.parse(JSON.stringify(DEF))}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}push()}
 let S=load(),mon=new Date().getMonth(),tab='tx',editId=null,arm=null;
+let KF={kat:''},KFfor=0;
 
 /* ---------- pembukuan ---------- */
 const PJ=['PPN','PPh 4(2)','PPh 21','PPh 22','PPh 23','Pajak Daerah'];let alt=1;
-function rows(){
-  const r=[];
-  S.tx.forEach(t=>{
-    const j=+t.jumlah||0,v=t.via==='bank'?'n':'k',ad=+t.adm||0;
-    const b={d:t.tgl,no:t.no,t:t.id,k:0,n:0,p:0,bi:0,bo:0,pj:'',u:t.uraian,jb:'',nb:''};
-    const add=o=>r.push(Object.assign({},b,o));
-    const adm=x=>{if(ad)add({u:'Biaya administrasi '+x+' atas '+t.uraian,n:-ad,bo:ad})};
-    if(t.jenis==='terima')add({n:j,bi:j});
-    else if(t.jenis==='tarik'){add({n:-j,bo:j});add({k:j,bi:j,u:'Penerimaan kas tunai dari penarikan rekening bank'})}
-    else if(t.jenis==='setor'){add({k:-j,bo:j});add({n:j,bi:j,u:'Penerimaan bank dari setor tunai: '+t.uraian})}
-    else if(t.jenis==='bunga')add({n:j,bi:j});
-    else if(t.jenis==='admin')add({n:-j,bo:j});
-    else if(t.jenis==='belanja'){
-      add({[v]:-j,bo:j});
-      const q=(n,a,p,jb,nb)=>{if(a)add({u:'Pungutan '+n+' atas '+t.uraian,[v]:a,p:a,bi:a,pj:p,jb,nb})};
-      q('PPN',+t.ppn,'PPN','Faktur Pajak',t.nbppn);
-      const pp=t.jpph||'PPh 22',jb=(pp==='PPh 22'||pp==='Pajak Daerah')?'Bukti Pungut':'Bukti Potong';
-      if(+t.pph)q(pp,+t.pph,pp,jb,t.nbpph);
-      else if(t.nol)add({u:'Pajak 0% ('+pp+') atas '+t.uraian+' (bukti potong tetap dibuat)',p:0,z:1,pj:pp,jb:'Bukti Potong',nb:t.nbpph});
-      adm('transfer bank');
+/* ---------- Kalkulator Pajak (mengikuti file Kalkulator Pajak Macro) ---------- */
+const TER={A:[[5400000,0],[5650000,.0025],[5950000,.005],[6300000,.0075],[6750000,.01],[7500000,.0125],[8550000,.015],[9650000,.0175],[10050000,.02]],B:[[6200000,0],[6500000,.0025],[6850000,.005],[7300000,.0075],[9200000,.01],[10750000,.015]],C:[[6600000,0],[6950000,.0025],[7350000,.005],[7800000,.0075],[8850000,.01],[9800000,.0125],[10950000,.015]]};
+const PTKP={'TK/0':['A','tidak kawin, tanggungan 0'],'TK/1':['A','tidak kawin, tanggungan 1'],'TK/2':['B','tidak kawin, tanggungan 2'],'TK/3':['B','tidak kawin, tanggungan 3'],'K/0':['A','kawin, tanggungan 0'],'K/1':['B','kawin, tanggungan 1'],'K/2':['B','kawin, tanggungan 2'],'K/3':['C','kawin, tanggungan 3']};
+const KATN={barang:'Beli Barang & Operasional',sewa:'Sewa Alat Kerja',jasa:'Jasa Konstruksi (Perencana/Pengawas)',honor:'Honorarium',upah:'Upah Tenaga Kerja Konstruksi',konsumsi:'Konsumsi (Makanan/Minuman & Katering)'};
+const PJL={'PPN':'PPN','PPh 4(2)':'PPh 4 ayat (2)','PPh 21':'PPh 21','PPh 22':'PPh 22','PPh 23':'PPh 23','Pajak Daerah':'Pajak Daerah (PBJT)'};
+const PJL1={'PPN':'PPN','PPh 4(2)':'PPH 4','PPh 21':'PPH 21','PPh 22':'PPH 22','PPh 23':'PPH 23','Pajak Daerah':'Pajak Daerah'};
+const PJH=['PPN','PPh 4 Ayat 2','PPh 21','PPh 22','PPh 23','Pajak Daerah'];
+const lc=s=>s?s.charAt(0).toLowerCase()+s.slice(1):'';
+const R0=Math.round,pc=x=>String(Math.round(x*10000)/100).replace('.',',')+'%';
+const terRate=(c,b)=>{for(const[u,r]of TER[c])if(b<=u)return r;return null};
+function kalk(k){
+  const i=S.id,neg=(i.status||'Negeri')==='Negeri',BT=2000000,c=k.kat;
+  const T={ppn:(+i.tppn||11)/100,p22:(+i.t22||1.5)/100,p22s:(+i.t22s||.5)/100,p23:(+i.t23||2)/100,pb:(+i.tpbjt||10)/100,p21:(+i.t21||5)/100};
+  const N=+k.nilai||0,L=rp,o={ok:false,msg:'',info:'',dpp:0,ppn:0,pph:0,jpph:'',nol:0,bku:0,bayar:0,ket:'',per:'',tppn:pc(T.ppn),tpph:'',u_ppn:'',u_ppnL:'',u_pph:'',u_pphL:'',u_nol:''};
+  const ppnTxt=(dpp)=>{o.u_ppn=`Pungutan PPN ${o.tppn} atas {ur}`;o.u_ppnL=`Pungutan PPN ${o.tppn} x Rp${L(dpp)} atas {ur}`};
+  const pphTxt=(verb,nama,t,dpp,extraS,extraL)=>{o.tpph=t;o.u_pph=`${verb} ${nama} ${extraS||'('+t+')'} atas {ur}`;o.u_pphL=`${verb} ${nama} ${extraL||t+' x Rp'+L(dpp)} atas {ur}`};
+  if(!c){o.msg='Pilih kategori belanja.';return o}
+  if(!(N>0)){o.msg=c==='upah'?'Isi nilai upah per hari.':'Isi nilai transaksi.';return o}
+  if(c==='barang'){
+    const sip=k.tempat==='SIPLAH';
+    if(!k.tempat||(!sip&&!k.penyedia)){o.msg='Pilih tempat transaksi dan penyedia (PKP/NonPKP).';return o}
+    const pkp=!sip&&k.penyedia==='PKP',dpp=(sip||pkp)?R0(N/(1+T.ppn)):N,besar=neg&&dpp>BT;
+    o.dpp=dpp;
+    if(sip){
+      const p22=besar?R0(T.p22s*dpp):0;o.bku=N;o.bayar=N;
+      o.ket=` melalui SIPLAH (${p22>0?'PPN & PPh 22':'PPN'} dipungut SIPLAH, tidak dipungut sekolah)`;
+      o.info=`SIPLAH: ${p22>0?'PPN & PPh 22':'PPN'} dipungut oleh SIPLAH, bukan sekolah. Tidak dicatat di Buku Pajak.`;
+    }else{
+      const exc=besar&&pkp&&k.pec==='Ya',ppn=pkp?N-dpp:(besar?R0(T.ppn*dpp):0),p22=besar?R0(T.p22*dpp):0;
+      o.ppn=besar&&!exc?ppn:0;o.pph=p22;o.jpph=p22?'PPh 22':'';o.bku=dpp+ppn;
+      o.bayar=besar?(exc?dpp+ppn-p22:dpp-p22):dpp+ppn;
+      o.ket=` (DPP Rp${L(dpp)}${ppn>0?' + PPN '+o.tppn+(exc?', PPN telah dipungut PKP':'')+')':', tanpa PPN & PPh 22)'}`;
+      if(o.ppn)ppnTxt(dpp);
+      if(p22)pphTxt('Pungutan','PPh 22',pc(T.p22),dpp);
+      o.info=!besar?'Sekolah tidak memungut PPN & PPh 22 (sekolah swasta atau DPP ≤ Rp2 juta).':exc?'Sekolah negeri, DPP > Rp2 juta: sekolah memungut PPh 22; PPN sudah dipungut PKP.':'Sekolah negeri, DPP > Rp2 juta: sekolah memungut PPN dan PPh 22.';
     }
-    else if(t.jenis==='setorpajak'){add({[v]:-j,p:-j,bo:j,pj:t.pj,jb:t.pj==='Pajak Daerah'?'NTPD':'NTPN',nb:t.ntpn,u:t.uraian});adm('setor pajak')}
-  });
-  r.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.t-b.t);
-  PJ.forEach(k=>{let s=r.filter(x=>x.pj===k&&x.p<0).reduce((a,x)=>a-x.p,0);r.filter(x=>x.pj===k&&x.p>0).forEach(x=>{if(s>=x.p)s-=x.p;else{x.un=1;s=0}})});
+  }else if(c==='sewa'){
+    if(!k.penyedia){o.msg='Pilih penyedia (PKP/NonPKP).';return o}
+    const pkp=k.penyedia==='PKP',dpp=pkp?R0(N/(1+T.ppn)):N,besar=neg&&dpp>BT,ppn=pkp?N-dpp:(besar?R0(T.ppn*dpp):0);
+    const exc=besar&&pkp&&k.pec==='Ya',pungut=besar&&!exc,p23=R0(T.p23*dpp);
+    o.dpp=dpp;o.ppn=pungut?ppn:0;o.pph=p23;o.jpph='PPh 23';o.bku=dpp+ppn;o.bayar=pungut?dpp-p23:dpp+ppn-p23;
+    o.ket=` (DPP Rp${L(dpp)}${ppn>0?' + PPN '+o.tppn+(exc?', PPN telah dipungut PKP':'')+')':', tanpa PPN)'}`;
+    if(o.ppn)ppnTxt(dpp);pphTxt('Potongan','PPh 23',pc(T.p23),dpp);
+    o.info='Sekolah memotong PPh 23 '+pc(T.p23)+(pungut?' dan memungut PPN':exc?'; PPN sudah dipungut PKP':pkp?'; PPN dipungut penyedia (PKP)':'; tanpa PPN');
+  }else if(c==='jasa'){
+    if(!k.ska){o.msg='Pilih kepemilikan sertifikat kompetensi (SKA).';return o}
+    const tr=k.ska==='Ada'?.035:.06,pph=R0(tr*N),sk=k.ska==='Ada'?'memiliki SKA':'tidak memiliki SKA';
+    o.dpp=N;o.pph=pph;o.jpph='PPh 4(2)';o.bku=N;o.bayar=N-pph;o.ket=` (DPP Rp${L(N)})`;
+    o.tpph=pc(tr);o.u_pph=`Potongan PPh 4 ayat (2) ${o.tpph} (${sk}) atas {ur}`;o.u_pphL=`Potongan PPh 4 ayat (2) ${o.tpph} x Rp${L(N)} atas {ur}`;
+    o.info=`Sekolah memotong PPh 4 ayat (2) ${o.tpph} – penyedia ${sk}`;
+  }else if(c==='honor'){
+    const pns=k.status==='PNS';
+    if(!k.status||(pns&&!k.gol)){o.msg='Pilih status penerima'+(pns?' dan golongan.':'.');return o}
+    const tr=!pns?T.p21:({I:0,II:0,III:.05,IV:.15})[k.gol],dpp=pns?N:R0(.5*N),pph=R0(tr*dpp);
+    o.dpp=dpp;o.pph=pph;o.jpph='PPh 21';o.bku=N;o.bayar=N-pph;o.tpph=pc(tr);
+    if(pph>0){o.u_pph=`Potongan PPh 21 ${o.tpph}${pns?'':' x 50% bruto'} atas {ur}`;o.u_pphL=`Potongan PPh 21 ${o.tpph}${pns?'':' x 50%'} x Rp${L(N)} atas {ur}`;o.info='Sekolah memotong PPh 21 '+o.tpph+(pns?'':' x 50% penghasilan bruto')}
+    else{o.nol=1;o.u_nol=`Potongan PPh 21 0% atas {ur} (bukti potong tetap dibuat)`;o.info='PPh 21 tarif 0% – bukti potong tetap dibuat dan dicatat di Buku Pajak dengan nilai Rp0'}
+  }else if(c==='upah'){
+    const per=k.periode,hari=per==='Harian'?1:(+k.hari||0);
+    if(!per){o.msg='Pilih cara pembayaran upah (harian/mingguan/bulanan).';return o}
+    if(per!=='Harian'&&(hari<1||hari>(per==='Mingguan'?7:31))){o.msg='Jumlah hari kerja harus 1–'+(per==='Mingguan'?7:31)+'.';return o}
+    const bruto=per==='Harian'?N:N*hari;o.per=per==='Harian'?'':` (${hari} hari kerja)`;o.dpp=bruto;o.jpph='PPh 21';o.bku=bruto;
+    if(per==='Bulanan'){
+      if(!k.ptkp){o.msg='Kode PTKP wajib diisi untuk upah bulanan.';return o}
+      const cat=PTKP[k.ptkp][0],ter=terRate(cat,bruto);
+      if(ter==null){o.msg=`Penghasilan bruto Rp${L(bruto)} di luar tabel TER yang tersedia (kategori TER ${cat}); lihat PMK 168/2023.`;return o}
+      const pph=R0(ter*bruto),tt=`TER ${cat} ${(ter*100).toFixed(2).replace('.',',')}%`;
+      o.pph=pph;o.bayar=bruto-pph;o.tpph=tt;
+      if(pph>0){o.u_pph=`Potongan PPh 21 (${tt}) atas {ur}`;o.u_pphL=`Potongan PPh 21 ${tt} x Rp${L(bruto)} (upah bulanan, PTKP ${k.ptkp}) atas {ur}`}
+      else{o.nol=1;o.u_nol=`Potongan PPh 21 (${tt}) atas {ur} (bukti potong tetap dibuat)`}
+      o.info=`Kode PTKP ${k.ptkp} termasuk kategori TER ${cat}. Tarif efektif bulanan ${(ter*100).toFixed(2).replace('.',',')}% x bruto Rp${L(bruto)} (PMK 168/2023).`;
+    }else{
+      if(N>450000){o.msg='Upah per hari melebihi Rp450.000, tidak memenuhi syarat pekerja harian/mingguan; gunakan Bulanan.';return o}
+      o.pph=0;o.bayar=bruto;o.nol=1;o.tpph='0%';
+      o.u_nol=`PPh 21 atas {ur} (pekerja ${per.toLowerCase()}, tarif 0%)`;
+      o.info='Upah harian/mingguan sampai Rp450.000 per hari tidak dipotong PPh 21. Bukti potong tetap dibuat'+(per==='Mingguan'?` (${hari} bukti potong per orang)`:'')+' dan dicatat Rp0 di Buku Pajak.';
+    }
+  }else if(c==='konsumsi'){
+    const op=k.kp==='Orang Pribadi',bu=k.kp==='Badan Usaha';
+    if(!k.kp||(bu&&(!k.bentuk||!k.pbjt||(k.pbjt==='Tidak'&&!k.penyedia)))){o.msg='Lengkapi kategori penyedia, bentuk transaksi, PBJT, dan penyedia (PKP/NonPKP).';return o}
+    const jasa=bu&&k.bentuk==='Jasa katering',pbjt=bu&&k.pbjt==='Ya',pkp=bu&&!pbjt&&k.penyedia==='PKP';
+    const dpp=op?N:pbjt?R0(N/(1+T.pb)):pkp?R0(N/(1+T.ppn)):N,besar=bu&&neg&&dpp>BT,pungutPPN=!pbjt&&besar&&(pkp||!jasa);
+    const ppn=pkp?N-dpp:(pungutPPN?R0(T.ppn*dpp):0),p21=op?R0(T.p21*.5*dpp):0,p22=(bu&&!jasa&&besar)?R0(T.p22*dpp):0,p23=jasa?R0(T.p23*dpp):0;
+    o.dpp=dpp;o.ppn=pungutPPN?ppn:0;o.bku=(pungutPPN&&!pkp)?dpp+ppn:N;o.bayar=o.bku-o.ppn-p21-p22-p23;
+    o.ket=pbjt?` (sudah termasuk PBJT ${pc(T.pb)})`:ppn>0?` (DPP Rp${L(dpp)} + PPN ${o.tppn})`:'';
+    if(o.ppn)ppnTxt(dpp);
+    if(op){o.pph=p21;o.jpph='PPh 21';pphTxt('Potongan','PPh 21',pc(T.p21)+' x 50%',dpp,`(${pc(T.p21)} x 50% bruto)`,`${pc(T.p21)} x 50% x Rp${L(dpp)}`);o.info=`Penyedia orang pribadi: sekolah memotong PPh 21 ${pc(T.p21)} x 50% bruto (efektif ${pc(T.p21/2)}). Tidak ada PBJT/PPN yang dihitung.`}
+    else if(p22){o.pph=p22;o.jpph='PPh 22';pphTxt('Pungutan','PPh 22',pc(T.p22),dpp)}
+    else if(jasa){o.pph=p23;o.jpph='PPh 23';pphTxt('Potongan','PPh 23',pc(T.p23),dpp)}
+    if(!op)o.info=jasa?(pbjt?'Katering dikenai PBJT: sekolah memotong PPh 23; PBJT dipungut & disetor penyedia (tidak dicatat di Buku Pajak).':pungutPPN?'Katering PKP, sekolah negeri, DPP > Rp2 juta: sekolah memotong PPh 23 dan memungut PPN.':pkp?'Katering PKP: sekolah memotong PPh 23; PPN dipungut penyedia (PKP).':'Katering NonPKP tanpa PBJT: sekolah hanya memotong PPh 23.'):(pbjt?(besar?'Sekolah negeri, DPP > Rp2 juta: sekolah memungut PPh 22; PBJT dipungut & disetor penyedia.':'PBJT dipungut & disetor penyedia; sekolah tidak memungut/memotong pajak.'):pungutPPN?'Sekolah negeri, DPP > Rp2 juta: sekolah wajib memungut PPN & PPh 22.':pkp?'PPN dipungut penyedia (PKP); sekolah tidak memungut/memotong pajak.':'Penyedia NonPKP tanpa PBJT: tidak ada pajak yang dipungut/dipotong.');
+  }
+  o.ok=true;return o;
+}
+function kMerge(t,k,r){
+  const per=r.per||'',ur=lc((t.uraian||'').trim());
+  Object.assign(t,{kat:k.kat,kin:JSON.stringify(Object.assign({},k,{uraian:undefined})),jumlah:r.bku,ppn:r.ppn||'',pph:r.pph||'',jpph:r.jpph||'',nol:r.nol?'1':'',dpp:r.dpp,tppn:r.tppn,tpph:r.tpph,urb:ur+per,u0:(t.uraian||'')+(r.ket||'')+per});
+  ['u_ppn','u_ppnL','u_pph','u_pphL','u_nol'].forEach(x=>{t[x]=(r[x]||'').replace('{ur}',t.urb)});
+  return t;
+}
+function nextBP(pp,tgl,skip){const pre=pp==='PPh 21'?'BP21':pp==='Pajak Daerah'?'PBJT':'BPU',p=pre+'-'+tgl.slice(2,4)+tgl.slice(5,7)+'-';let mx=0;S.tx.forEach(x=>{if(x.id!==skip&&x.nbpph&&String(x.nbpph).startsWith(p))mx=Math.max(mx,+String(x.nbpph).slice(p.length)||0)});return p+String(mx+1).padStart(4,'0')}
+const KRE=['kat','tempat','penyedia','status','periode','kp','bentuk','pbjt'];
+const kopt=(n,list)=>list.map(o=>{const[v,l]=Array.isArray(o)?o:[o,o];return `<option value="${esc(v)}"${KF[n]===v?' selected':''}>${esc(l)}</option>`}).join('');
+const ksel=(n,list,lbl,blank)=>`<label>${lbl}<select data-kf="${n}">${blank===0?'':'<option value="">— pilih —</option>'}${kopt(n,list)}</select></label>`;
+function kalForm(){
+  const k=KF,c=k.kat;if(!c)return'';
+  const neg=(S.id.status||'Negeri')==='Negeri';let h='';
+  if(c==='barang'){h+=ksel('tempat',['SIPLAH','NonSIPLAH'],'Tempat transaksi');if(k.tempat==='NonSIPLAH'){h+=ksel('penyedia',['PKP','NonPKP'],'Penyedia (PKP = menerbitkan faktur pajak)');if(neg&&k.penyedia==='PKP')h+=ksel('pec',['Tidak','Ya'],'PPN sudah dipungut PKP? (hanya bila DPP > Rp2 juta)',0)}}
+  else if(c==='sewa'){h+=ksel('penyedia',['PKP','NonPKP'],'Penyedia (PKP = menerbitkan faktur pajak)');if(neg&&k.penyedia==='PKP')h+=ksel('pec',['Tidak','Ya'],'PPN sudah dipungut PKP? (hanya bila DPP > Rp2 juta)',0)}
+  else if(c==='jasa')h+=ksel('ska',['Ada','Tidak Ada'],'Sertifikat kompetensi (SKA)');
+  else if(c==='honor'){h+=ksel('status',['PNS','NonPNS'],'Status penerima');if(k.status==='PNS')h+=ksel('gol',['I','II','III','IV'],'Golongan')}
+  else if(c==='upah'){h+=ksel('periode',['Harian','Mingguan','Bulanan'],'Dibayar');if(k.periode&&k.periode!=='Harian')h+=`<label>Jumlah hari kerja (maks. ${k.periode==='Mingguan'?7:31})<input type="number" min="1" max="${k.periode==='Mingguan'?7:31}" data-kf="hari" value="${esc(k.hari||'')}"></label>`;if(k.periode==='Bulanan')h+=ksel('ptkp',Object.keys(PTKP).map(x=>[x,x+' – '+PTKP[x][1]]),'Kode PTKP')}
+  else if(c==='konsumsi'){h+=ksel('kp',['Orang Pribadi','Badan Usaha'],'Kategori penyedia');if(k.kp==='Badan Usaha'){h+=ksel('bentuk',['Pembelian makanan/minuman jadi','Jasa katering'],'Bentuk transaksi');h+=ksel('pbjt',['Ya','Tidak'],'Nota mencantumkan PBJT?');if(k.pbjt==='Tidak')h+=ksel('penyedia',['PKP','NonPKP'],'Penyedia')}}
+  h+=`<label>${c==='upah'?'Nilai upah per hari (Rp)':c==='jasa'?'Nilai transaksi / DPP (Rp)':c==='honor'?'Honorarium bruto (Rp)':'Nilai transaksi (Rp) – total nota'}<input type="number" min="0" step="any" data-kf="nilai" value="${esc(k.nilai||'')}"></label>`;
+  return `<div class="kgrid">${h}</div><div id="kres"></div>`;
+}
+function kPrev(){
+  const box=$('#kres'),f=$('#f');if(!box||!f||!KF.kat)return;
+  const sp=KF.kat==='barang'&&KF.tempat==='SIPLAH',kd=$('#kd');
+  if(kd&&sp&&kd.value!=='SPL'){kd.value='SPL';autono()}else if(kd&&!sp&&kd.value==='SPL'){kd.value='KW';autono()}
+  const k=Object.assign({},KF,{uraian:f.uraian.value}),r=kalk(k);
+  if(!r.ok){box.innerHTML=`<p class="sub">${esc(r.msg)}</p>`;return}
+  const t=kMerge({jenis:'belanja',id:0,tgl:f.tgl.value,no:f.no.value||'(no. bukti)',uraian:f.uraian.value,via:f.via.value,adm:+f.adm.value||0},k,r),rr=txRows(t);
+  const st=[[k.kat==='upah'?'Penghasilan bruto':'DPP',r.dpp],r.ppn?['PPN dipungut sekolah',r.ppn]:null,(r.pph||r.nol)?[(PJL[r.jpph]||'PPh')+' ('+r.tpph+')',r.pph]:null,['Dibayar ke penyedia/penerima',r.bayar],['Pengeluaran BKU',r.bku]].filter(Boolean);
+  const bk=x=>x.z?'BPP':['BKU',x.k?'BPKT':'',x.n?'BB':'',x.pj?'BPP':''].filter(Boolean).join(' · ');
+  box.innerHTML=`<p class="sub" style="margin:8px 0 4px"><b>Hasil perhitungan:</b> ${esc(r.info)}</p><div class="stats">${st.map(x=>`<div class="st"><small>${esc(x[0])}</small><b>Rp ${rp(x[1])}</b></div>`).join('')}</div>
+  <div class="scroll"><table class="l"><tr><th>Pencatatan otomatis di buku</th><th class="r">Penerimaan</th><th class="r">Pengeluaran</th><th>Buku</th></tr>${rr.map(x=>`<tr><td>${esc(x.u)}</td><td class="r">${x.bi?rp(x.bi):(x.z?'0':'')}</td><td class="r">${x.bo?rp(x.bo):''}</td><td>${bk(x)}</td></tr>`).join('')}</table></div>`;
+}
+
+const urb=t=>t.urb||lc(t.uraian||'');
+function txRows(t){
+  const r=[],j=+t.jumlah||0,v=t.via==='bank'?'n':'k',ad=t.via==='bank'?(+t.adm||0):0,ub=urb(t);
+  const b={d:t.tgl,no:t.no,t:t.id,k:0,n:0,p:0,bi:0,bo:0,pj:'',u:t.uraian,jb:'',nb:'',src:t.id};
+  const add=o=>r.push(Object.assign({},b,o));
+  const adm=u=>{if(ad)add({u,n:-ad,bo:ad})};
+  if(t.jenis==='terima')add({n:j,bi:j});
+  else if(t.jenis==='tarik'){add({n:-j,bo:j});add({k:j,bi:j,u:'Penerimaan kas tunai dari penarikan rekening bank'})}
+  else if(t.jenis==='setor'){add({k:-j,bo:j});add({n:j,bi:j,u:'Penerimaan bank dari setor tunai: '+t.uraian})}
+  else if(t.jenis==='bunga')add({n:j,bi:j});
+  else if(t.jenis==='admin')add({n:-j,bo:j});
+  else if(t.jenis==='belanja'){
+    add({[v]:-j,bo:j,u:t.u0||t.uraian});
+    const q=(a,p,jb,nb,us,ul)=>{if(a)add({u:us,ub:ul,[v]:a,p:a,bi:a,pj:p,jb,nb})};
+    const pp=t.jpph||'PPh 22',vb=(pp==='PPh 22'||pp==='Pajak Daerah')?'Pungutan':'Potongan',jb=vb==='Pungutan'?'Bukti Pungut':'Bukti Potong';
+    const us=t.u_ppn||`Pungutan PPN atas ${ub}`,up=t.u_pph||`${vb} ${pp} atas ${ub}`;
+    q(+t.ppn,'PPN','Faktur Pajak',t.nbppn,us,t.u_ppnL||us);
+    if(+t.pph)q(+t.pph,pp,jb,t.nbpph,up,t.u_pphL||up);
+    else if(t.nol)add({u:t.u_nol||`Pajak 0% (${pp}) atas ${ub} (bukti potong tetap dibuat)`,p:0,z:1,pj:pp,jb:'Bukti Potong',nb:t.nbpph});
+    adm('Biaya administrasi transfer bank atas '+ub);
+  }
+  else if(t.jenis==='setorpajak'){
+    add({[v]:-j,p:-j,bo:j,pj:t.pj,jb:t.pj==='Pajak Daerah'?'NTPD':'NTPN',nb:t.ntpn,u:t.uraian,src:+t.src||0});
+    adm(/^Setor /.test(t.uraian||'')?'Biaya administrasi '+lc(t.uraian):'Biaya administrasi setor pajak atas '+ub);
+  }
   return r;
+}
+function rows(skip){
+  const r=[];
+  S.tx.forEach(t=>{if(t.id!==skip)txRows(t).forEach(x=>r.push(x))});
+  r.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.t-b.t);
+  PJ.forEach(k=>{
+    const pun=r.filter(x=>x.pj===k&&x.p>0),set=r.filter(x=>x.pj===k&&x.p<0),lk={};let free=0;
+    set.forEach(x=>{if(x.src)lk[x.src]=(lk[x.src]||0)-x.p;else free-=x.p});
+    pun.forEach(x=>{const a=lk[x.src]||0;if(a>=x.p)lk[x.src]=a-x.p;else{lk[x.src]=0;const need=x.p-a;if(free>=need)free-=need;else{x.un=1;free=0}}});
+  });
+  return r;
+}
+function utang(skip){
+  const m={};
+  rows(skip).forEach(x=>{if(!x.pj||!x.p||!x.src)return;const k=x.src+'|'+x.pj,o=m[k]||(m[k]={src:x.src,pj:x.pj,sisa:0,d:x.d});o.sisa+=x.p});
+  return Object.values(m).filter(o=>o.sisa>0).map(o=>{const t=S.tx.find(y=>y.id===o.src);return Object.assign(o,{urb:t?urb(t):''})}).sort((a,b)=>a.d<b.d?-1:1);
 }
 const F={bku:r=>r.bi-r.bo,bpk:r=>r.k,bank:r=>r.n,pajak:r=>r.p};
 const mkey=()=>S.id.tahun+'-'+String(mon+1).padStart(2,'0');
@@ -128,24 +275,24 @@ function ledger(m){
   const upto=all.filter(r=>r.d.slice(0,7)<=key),sum=k=>upto.reduce((a,r)=>a+r[k],0);
   let head,body='',s=0,ti=0,to=0,n=0,tail='',extra='';
   if(pj&&alt===2){
-    head=['No','Tanggal','Uraian','No. Bukti','Jenis Bukti Pajak','Nomor Bukti Pajak'].concat(PJ);
+    head=['No','Tanggal','Uraian','No. Bukti','Jenis Bukti Pajak','Nomor Bukti Pajak'].concat(PJH);
     const tot=PJ.map(k=>pre.filter(r=>r.pj===k).reduce((a,r)=>a+r.p,0));
     if(prior)body+=`<tr><td>${++n}</td><td>${fd(d1)}</td><td>Saldo awal pajak belum disetor dari bulan sebelumnya</td><td>-</td><td>-</td><td>-</td>${tot.map(v=>`<td class="r">${rp(v)}</td>`).join('')}</tr>`;
-    cur.filter(r=>r.p!==0||r.z).forEach(r=>{const ix=PJ.indexOf(r.pj);tot[ix]+=r.p;body+=`<tr><td${r.un?pink:''}>${++n}</td><td>${fd(r.d)}</td><td>${esc(r.u)}</td><td>${esc(r.no)}</td><td>${esc(r.jb)}</td><td>${esc(r.nb)}</td>${PJ.map((k,x)=>`<td class="r">${x===ix?(r.p<0?'('+rp(-r.p)+')':rp(r.p)):''}</td>`).join('')}</tr>`});
+    cur.filter(r=>r.p!==0||r.z).forEach(r=>{const ix=PJ.indexOf(r.pj);tot[ix]+=r.p;body+=`<tr><td${r.un?pink:''}>${++n}</td><td>${fd(r.d)}</td><td>${esc(r.ub||r.u)}</td><td>${esc(r.no)}</td><td>${esc(r.jb)}</td><td>${esc(r.nb)}</td>${PJ.map((k,x)=>`<td class="r">${x===ix?(r.p<0?'('+rp(-r.p)+')':rp(r.p)):''}</td>`).join('')}</tr>`});
     tail=`<tr class="sum"><td colspan="6" style="text-align:right">Saldo</td>${tot.map(v=>`<td class="r">${rp(v)}</td>`).join('')}</tr>`;
   }else{
     head=['No','Tanggal','Uraian','No. Bukti'].concat(pj?['Jenis Bukti Pajak','Nomor Bukti Pajak','Jenis Pajak']:[],['Penerimaan (Rp)','Pengeluaran (Rp)','Saldo (Rp)']);
     const line=(nc,d,u,b,mid,x)=>{const i=x>0?x:0,o=x<0?-x:0;ti+=i;to+=o;s+=x;body+=`<tr>${nc}<td>${fd(d)}</td><td>${esc(u)}</td><td>${esc(b)}</td>${mid}<td class="r">${i?rp(i):(pj&&x===0?'0':'')}</td><td class="r">${o?rp(o):''}</td><td class="r">${rp(s)}</td></tr>`};
     if(prior){
-      if(pj)PJ.forEach(k=>line(`<td>${++n}</td>`,d1,'Saldo awal '+k+' belum disetor dari bulan sebelumnya','-','<td>-</td><td>-</td><td>'+k+'</td>',pre.filter(r=>r.pj===k).reduce((a,r)=>a+r.p,0)));
+      if(pj)PJ.forEach(k=>line(`<td>${++n}</td>`,d1,'Saldo awal '+PJL1[k]+' belum disetor dari bulan sebelumnya','-','<td>-</td><td>-</td><td>'+PJL1[k]+'</td>',pre.filter(r=>r.pj===k).reduce((a,r)=>a+r.p,0)));
       else line(`<td>${++n}</td>`,d1,'Saldo awal (saldo akhir bulan sebelumnya)','-','',pre.reduce((a,r)=>a+f(r),0));
     }
-    cur.filter(r=>f(r)!==0||(pj&&r.z)).forEach(r=>line(`<td${r.un?pink:''}>${++n}</td>`,r.d,r.u,r.no,pj?`<td>${esc(r.jb)}</td><td>${esc(r.nb)}</td><td>${esc(r.pj)}</td>`:'',f(r)));
+    cur.filter(r=>f(r)!==0||(pj&&r.z)).forEach(r=>line(`<td${r.un?pink:''}>${++n}</td>`,r.d,pj?(r.ub||r.u):r.u,r.no,pj?`<td>${esc(r.jb)}</td><td>${esc(r.nb)}</td><td>${esc(PJL1[r.pj]||r.pj)}</td>`:'',f(r)));
     tail=`<tr class="sum"><td colspan="${pj?7:4}" style="text-align:right">Total</td><td class="r">${rp(ti)}</td><td class="r">${rp(to)}</td><td class="r">${rp(s)}</td></tr>`;
   }
   if(m==='bku'){
     const hari=ed.toLocaleDateString('id-ID',{weekday:'long'}),bk=sum('n'),ks=sum('k'),df=s-bk-ks,pu=upto.reduce((a,r)=>a+(r.p>0?r.p:0),0),ps=upto.reduce((a,r)=>a+(r.p<0?-r.p:0),0);
-    extra=`<p style="margin:8px 0 2px">Pada hari ini ${hari}, tanggal ${edS}, Buku Kas Umum ditutup dengan keadaan/posisi buku sebagai berikut:</p><table class="idt"><tr><td width="260">Saldo Buku Kas Umum</td><td class="r">Rp ${rp(s)}</td></tr><tr><td>Terdiri dari:</td><td></td></tr><tr><td>1. Saldo Bank</td><td class="r">Rp ${rp(bk)}</td></tr><tr><td>2. Saldo Pembantu Kas Tunai</td><td class="r">Rp ${rp(ks)}</td></tr><tr><td><b>Perbedaan (harus Rp0)</b></td><td class="r"><b>${df===0?'-':rp(df)}</b></td></tr></table><p style="margin:8px 0 2px"><b>Rekapitulasi pajak (Buku Pembantu Pajak):</b></p><table class="idt"><tr><td width="260">Pajak dipungut/dipotong</td><td class="r">Rp ${rp(pu)}</td></tr><tr><td>Pajak disetor</td><td class="r">Rp ${rp(ps)}</td></tr><tr><td>Pajak belum disetor (termasuk dalam saldo BKU)</td><td class="r">Rp ${rp(pu-ps)}</td></tr></table><p style="font-size:10px">Pajak yang belum disetor masih berada di rekening bank/kas tunai dan wajib disetor pada bulan berikutnya.</p>`;
+    extra=`<p style="margin:8px 0 2px">Pada hari ini ${hari}, tanggal ${edS}, Buku Kas Umum ditutup dengan keadaan/posisi buku sebagai berikut:</p><table class="idt"><tr><td width="260">Saldo Buku Kas Umum</td><td class="r">Rp ${rp(s)}</td></tr><tr><td>Terdiri dari:</td><td></td></tr><tr><td>1. Saldo Bank</td><td class="r">Rp ${rp(bk)}</td></tr><tr><td>2. Saldo Pembantu Kas Tunai</td><td class="r">Rp ${rp(ks)}</td></tr><tr><td><b>Perbedaan (harus Rp0)</b></td><td class="r"><b>${df===0?'-':rp(df)}</b></td></tr></table><p style="margin:8px 0 2px"><b>Rekapitulasi pajak (Buku Pembantu Pajak):</b></p><table class="idt"><tr><td width="260">Pajak dipungut/dipotong (termasuk saldo awal)</td><td class="r">Rp ${rp(pu)}</td></tr><tr><td>Pajak disetor</td><td class="r">Rp ${rp(ps)}</td></tr><tr><td>Pajak belum disetor (termasuk dalam saldo BKU)</td><td class="r">Rp ${rp(pu-ps)}</td></tr></table><p style="font-size:10px">Pajak yang belum disetor masih berada di rekening bank/kas tunai dan wajib disetor pada bulan berikutnya.</p>`;
   }
   if(pj){
     const g={};PJ.forEach(k=>g[k]={i:0,o:0});upto.forEach(r=>{if(r.p>0)g[r.pj].i+=r.p;else if(r.p<0)g[r.pj].o-=r.p});
@@ -176,13 +323,14 @@ function items(s){return String(s||'').split('\n').map(l=>l.split('|').map(x=>x.
 function nota(t){
   const it=items(t.items),tot=+t.jumlah||0;
   const list=it.length&&it.reduce((a,x)=>a+x.j,0)>0?it:[{n:t.uraian,q:1,s:'paket',h:tot,j:tot}];
-  const ppn=+t.ppn||0,pph=+t.pph||0,net=tot-ppn-pph;
+  const ppn=+t.ppn||0,pph=+t.pph||0,net=tot-ppn-pph,isum=list.reduce((a,x)=>a+x.j,0),ex=t.kat&&it.length&&ppn>0&&Math.abs(tot-isum-ppn)<1?ppn:0;
   const i=S.id;
   return `<div class="doc nt"><div class="kop"><b>${esc(i.sekolah.toUpperCase())}</b>NPSN ${esc(i.npsn)} · Kabupaten/Kota ${esc(i.kab)}<br>Panitia Pembangunan Satuan Pendidikan (P2SP) · Program Revitalisasi Satuan Pendidikan TA ${i.tahun}</div>
   <h2>NOTA / KUITANSI PEMBELIAN</h2>
   <table class="idt"><tr><td width="120">No. bukti</td><td>: ${esc(t.no)||'-'}</td><td width="90">Tanggal</td><td>: ${fd(t.tgl)}</td></tr><tr><td>Dibeli dari</td><td colspan="3">: ${esc(t.penyedia)||'…………………………'}</td></tr><tr><td>Alamat</td><td colspan="3">: ${esc(t.alamat)||'…………………………'}</td></tr><tr><td>Keperluan</td><td colspan="3">: ${esc(t.uraian)}</td></tr></table>
   <table class="t" style="margin-top:8px"><tr><th width="28">No</th><th>Nama barang / jasa</th><th>Jumlah</th><th>Satuan</th><th>Harga satuan (Rp)</th><th>Jumlah (Rp)</th></tr>
   ${list.map((x,k)=>`<tr><td class="r">${k+1}</td><td>${esc(x.n)}</td><td class="r">${x.q}</td><td>${esc(x.s)}</td><td class="r">${rp(x.h)}</td><td class="r">${rp(x.j)}</td></tr>`).join('')}
+  ${ex>0?`<tr><td colspan="5" class="r">PPN ${esc(t.tppn||'')} (dipungut sekolah)</td><td class="r">${rp(ex)}</td></tr>`:''}
   <tr class="sum"><td colspan="5" class="r">Total</td><td class="r">${rp(tot)}</td></tr>
   ${ppn?`<tr><td colspan="5" class="r">Dipotong PPN (disetor bendahara)</td><td class="r">${rp(ppn)}</td></tr>`:''}
   ${pph?`<tr><td colspan="5" class="r">Dipotong ${esc(t.jpph||'PPh')} (disetor bendahara)</td><td class="r">${rp(pph)}</td></tr>`:''}
@@ -320,6 +468,7 @@ function stats(){
 }
 function txView(){
   const t=editId?S.tx.find(x=>x.id===editId):null,key=mkey();
+  if(KFfor!==(editId||0)){try{KF=t&&t.kin?JSON.parse(t.kin):{kat:''}}catch(e){KF={kat:''}}if(t&&t.kin&&!KF.kat)KF.kat=t.kat||'';KFfor=editId||0}
   const today=new Date().toISOString().slice(0,10);
   const v=(k,d)=>esc(t?t[k]:(d==null?'':d));
   const sel=(k,o,d)=>Object.keys(o).map(x=>`<option value="${x}"${(t?t[k]:d)===x?' selected':''}>${o[x]}</option>`).join('');
@@ -329,27 +478,31 @@ function txView(){
   <label>Tanggal<input type="date" name="tgl" required value="${t?t.tgl:(today.slice(0,7)===key?today:key+'-01')}"></label>
   <label data-j="belanja">Jenis bukti<select id="kd"><option>KW</option><option>NT</option><option>SPL</option></select></label><label>No. bukti (otomatis KODE-BB-NNN)<input name="no" value="${v('no')}"${t?' data-m="1"':''}></label>
   <label class="w">Uraian<input name="uraian" required value="${v('uraian')}"></label>
+  <div class="bar w" data-j="terima" style="grid-column:1/-1"><button type="button" class="sec" data-a="th1">Isi: Penerimaan tahap 1 (70% pagu)</button><button type="button" class="sec" data-a="th2">Isi: Penerimaan tahap 2 (30% pagu)</button></div>
   <label data-j="belanja setorpajak">Dibayar dari<select name="via">${sel('via',{kas:'Kas tunai',bank:'Bank'},'kas')}</select></label>
   <label data-j="belanja">Penyedia / toko<input name="penyedia" value="${v('penyedia')}"></label>
   <label data-j="belanja">Alamat penyedia<input name="alamat" value="${v('alamat')}"></label>
   <label data-j="belanja">Kegiatan / komponen<select name="keg"><option value=""></option>${kegList().map(k=>`<option${k.n===(t&&t.keg)?' selected':''}>${esc(k.n)}</option>`).join('')}</select></label>
+  <label class="w" data-j="belanja">Kategori belanja – Kalkulator Pajak (hitung otomatis sesuai ketentuan)<select data-kf="kat"><option value="">Manual (isi pajak sendiri)</option>${Object.keys(KATN).map(x=>`<option value="${x}"${KF.kat===x?' selected':''}>${KATN[x]}</option>`).join('')}</select></label><div id="kal" class="w" data-j="belanja" style="grid-column:1/-1;${KF.kat?'':'display:none'}">${kalForm()}</div>
   <label class="w" data-j="belanja">Rincian barang (opsional) – satu baris per barang: nama | jumlah | satuan | harga satuan<textarea name="items" rows="3" placeholder="Semen 50 kg | 20 | sak | 65000">${v('items')}</textarea></label>
-  <label>Jumlah (Rp) – otomatis dari rincian bila diisi<input type="number" name="jumlah" min="0" step="any" value="${v('jumlah')}"></label>
-  <label data-j="belanja">Tarif PPN<select id="tppn"><option value="0">Tanpa PPN</option><option value="11">11%</option></select></label>
-  <label data-j="belanja">Tarif PPh<select id="tpph"><option value="0">Tanpa PPh</option><option>0.5</option><option>0.75</option><option>1.5</option><option>2</option><option>2.5</option><option>3</option><option>3.5</option><option>4</option><option>5</option><option>6</option></select></label>
-  <label data-j="belanja">Jenis PPh<select name="jpph">${sel('jpph',{'PPh 21':'PPh 21','PPh 22':'PPh 22','PPh 23':'PPh 23','PPh 4(2)':'PPh Final 4(2)','Pajak Daerah':'Pajak Daerah (PBJT)'},'PPh 22')}</select></label>
-  <label data-j="belanja">PPN dipungut (Rp)<input type="number" name="ppn" min="0" step="any" value="${v('ppn')}"></label>
-  <label data-j="belanja">PPh dipungut (Rp)<input type="number" name="pph" min="0" step="any" value="${v('pph')}"></label><label data-j="belanja">No. Faktur Pajak (PPN)<input name="nbppn" value="${v('nbppn')}"></label><label data-j="belanja">No. Bukti Pungut/Potong (PPh)<input name="nbpph" value="${v('nbpph')}"></label><label class="w" data-j="belanja" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="nol" value="1"${t&&t.nol?' checked':''}>Catat pajak Rp0 di Buku Pajak (upah harian tarif 0%; bukti potong tetap dibuat)</label><label data-j="belanja setorpajak">Biaya admin bank (Rp), dicatat baris terpisah<input type="number" name="adm" min="0" step="any" value="${v('adm')}"></label>
+  <label class="jm">Jumlah (Rp) – otomatis dari rincian bila diisi<input type="number" name="jumlah" min="0" step="any" value="${v('jumlah')}"></label>
+  <label class="man" data-j="belanja">Tarif PPN<select id="tppn"><option value="0">Tanpa PPN</option><option value="11">11%</option></select></label>
+  <label class="man" data-j="belanja">Tarif PPh<select id="tpph"><option value="0">Tanpa PPh</option><option>0.5</option><option>0.75</option><option>1.5</option><option>2</option><option>2.5</option><option>3</option><option>3.5</option><option>4</option><option>5</option><option>6</option></select></label>
+  <label class="man" data-j="belanja">Jenis PPh<select name="jpph">${sel('jpph',{'PPh 21':'PPh 21','PPh 22':'PPh 22','PPh 23':'PPh 23','PPh 4(2)':'PPh Final 4(2)','Pajak Daerah':'Pajak Daerah (PBJT)'},'PPh 22')}</select></label>
+  <label class="man" data-j="belanja">PPN dipungut (Rp)<input type="number" name="ppn" min="0" step="any" value="${v('ppn')}"></label>
+  <label class="man" data-j="belanja">PPh dipungut (Rp)<input type="number" name="pph" min="0" step="any" value="${v('pph')}"></label><label data-j="belanja">No. Faktur Pajak (PPN) – dari penyedia PKP<input name="nbppn" placeholder="17 digit" value="${v('nbppn')}"></label><label data-j="belanja">No. Bukti Pungut/Potong (PPh) – kosongkan untuk nomor otomatis<input name="nbpph" placeholder="BPU-2607-0001 / BP21-2607-0001" value="${v('nbpph')}"></label><label class="w man" data-j="belanja" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="nol" value="1"${t&&t.nol?' checked':''}>Catat pajak Rp0 di Buku Pajak (upah harian tarif 0%; bukti potong tetap dibuat)</label><label data-j="belanja setorpajak">Biaya administrasi bank (Rp) – hanya bila lewat bank, dicatat baris terpisah<input type="number" name="adm" min="0" step="any" value="${v('adm')}"></label>
+  <label class="w" data-j="setorpajak">Pajak yang disetor (pilih dari pungutan/potongan yang belum disetor)<select id="src"><option value="">— isi manual —</option>${utang(editId).map(o=>`<option value="${o.src}|${o.pj}"${t&&String(t.src)===String(o.src)&&t.pj===o.pj?' selected':''}>${PJL[o.pj]} – ${esc(o.urb)} – Rp ${rp(o.sisa)}</option>`).join('')}</select></label><input type="hidden" name="src" value="${v('src')}">
   <label data-j="setorpajak">Jenis pajak disetor<select name="pj">${sel('pj',{PPN:'PPN','PPh 21':'PPh 21','PPh 22':'PPh 22','PPh 23':'PPh 23','PPh 4(2)':'PPh Final 4(2)','Pajak Daerah':'Pajak Daerah (PBJT)'},'PPN')}</select></label>
   <label data-j="setorpajak">NTPN / NTPD<input name="ntpn" value="${v('ntpn')}"></label>
-  <div class="bar w" style="grid-column:1/-1"><button class="pri">Simpan transaksi</button><button type="button" class="sec" data-a="hit" data-j="belanja">Hitung pajak dari tarif</button>${editId?'<button type="button" class="sec" data-a="bt">Batal</button>':''}</div>
+  <div class="bar w" style="grid-column:1/-1"><button class="pri">Simpan transaksi</button><button type="button" class="sec man" data-a="hit" data-j="belanja">Hitung pajak dari tarif</button>${editId?'<button type="button" class="sec" data-a="bt">Batal</button>':''}</div>
   </form></details>
   <div class="card"><b>Transaksi ${BLN[mon]} ${S.id.tahun}</b><div class="scroll"><table class="l" style="margin-top:8px"><tr><th>Tanggal</th><th>No. bukti</th><th>Jenis</th><th>Uraian</th><th class="r">Jumlah</th><th></th></tr>
-  ${list.map(x=>`<tr><td>${fd(x.tgl)}</td><td>${esc(x.no)}</td><td>${JN[x.jenis]}${x.jenis==='belanja'||x.jenis==='setorpajak'?' ('+(x.via==='bank'?'bank':'tunai')+')':''}</td><td>${esc(x.uraian)}</td><td class="r">${rp(+x.jumlah||0)}</td><td class="r"><span style="display:inline-flex;gap:4px">${x.jenis==='belanja'?`<button class="sm" data-a="nota" data-id="${x.id}">Cetak nota</button>`:''}${x.jenis==='belanja'?`<button class="sm" data-a="lamp" data-id="${x.id}">BAST &amp; nota (${arr(x.foto).length+arr(x.dok).length})</button>`:''}<button class="sm" data-a="ubah" data-id="${x.id}">Ubah</button><button class="sm d" data-a="hapus" data-id="${x.id}">${arm===x.id?'Yakin hapus?':'Hapus'}</button></span></td></tr>`).join('')||'<tr><td colspan="6" class="empty">Belum ada transaksi bulan ini. Mulai dengan mencatat penerimaan dana bantuan (masuk ke bank).</td></tr>'}</table></div></div>`;
+  ${list.map(x=>`<tr><td>${fd(x.tgl)}</td><td>${esc(x.no)}</td><td>${JN[x.jenis]}${x.jenis==='belanja'||x.jenis==='setorpajak'?' ('+(x.via==='bank'?'bank':'tunai')+')':''}</td><td>${esc(x.u0||x.uraian)}${x.kat?` <small style="color:var(--mu)">[${KATN[x.kat]}]</small>`:''}</td><td class="r">${rp(+x.jumlah||0)}</td><td class="r"><span style="display:inline-flex;gap:4px">${x.jenis==='belanja'?`<button class="sm" data-a="nota" data-id="${x.id}">Cetak nota</button>`:''}${x.jenis==='belanja'?`<button class="sm" data-a="lamp" data-id="${x.id}">BAST &amp; nota (${arr(x.foto).length+arr(x.dok).length})</button>`:''}<button class="sm" data-a="ubah" data-id="${x.id}">Ubah</button><button class="sm d" data-a="hapus" data-id="${x.id}">${arm===x.id?'Yakin hapus?':'Hapus'}</button></span></td></tr>`).join('')||'<tr><td colspan="6" class="empty">Belum ada transaksi bulan ini. Mulai dengan mencatat penerimaan dana bantuan (masuk ke bank).</td></tr>'}</table></div></div>`;
 }
 function setView(){
   const F2=[['sekolah','Nama satuan pendidikan'],['npsn','NPSN'],['kab','Kabupaten/Kota'],['kota','Tempat penandatanganan'],['tahun','Tahun anggaran','number'],['pagu','Pagu bantuan (Rp)','number'],['kepsek','Kepala sekolah'],['nipk','NIP kepala sekolah'],['bend','Bendahara'],['nipb','NIP bendahara'],['ketua','Ketua P2SP'],['keg','Daftar kegiatan dan anggaran – satu baris: nama | anggaran','area']];
   return `<div class="card"><b>Identitas &amp; pejabat penandatangan</b><form id="si" style="margin-top:10px">${F2.map(f=>f[2]==='area'?`<label class="w">${f[1]}<textarea name="${f[0]}" rows="5">${esc(S.id[f[0]])}</textarea></label>`:`<label>${f[1]}<input name="${f[0]}" type="${f[2]||'text'}" value="${esc(S.id[f[0]])}"></label>`).join('')}</form><p class="sub">Tersimpan otomatis di browser ini.</p></div>
+  <div class="card"><b>Pajak (dipakai Kalkulator Pajak)</b><p class="sub">Ubah hanya bila status sekolah atau tarif berubah. Batas pemungutan Rp2.000.000 dan batas upah harian Rp450.000 sudah tertanam.</p><form id="si2" style="margin-top:10px"><label>Status satuan pendidikan<select name="status"><option${S.id.status!=='Swasta'?' selected':''}>Negeri</option><option${S.id.status==='Swasta'?' selected':''}>Swasta</option></select></label>${[['tppn','Tarif PPN (%)'],['t22','PPh 22 non-SIPLAH (%)'],['t22s','PPh 22 SIPLAH (%)'],['t23','PPh 23 (%)'],['tpbjt','PBJT makanan/minuman (%)'],['t21','PPh 21 orang pribadi, dikali 50% bruto (%)']].map(f=>`<label>${f[1]}<input name="${f[0]}" type="number" step="any" value="${S.id[f[0]]}"></label>`).join('')}</form></div>
   <div class="card"><b>Penyimpanan Google Sheet</b><p class="sub">Tempel alamat Web App Apps Script dan token (lihat README). Isian ini hanya tersimpan di browser ini dan tidak dikirim ke Sheet.</p><form id="sc" style="margin-top:6px"><label class="w">Alamat Web App<input name="url" value="${esc(cfg.url||'')}" placeholder="https://script.google.com/macros/s/.../exec"></label><label>Token<input name="token" type="password" value="${esc(cfg.token||'')}"></label></form><div class="bar"><button class="pri" data-a="tarik">Tarik data dari Sheet</button><button class="sec" data-a="kirim">Kirim data ke Sheet</button></div></div>
   <div class="card"><b>Cadangan data</b><p class="sub">Salin isi kotak ini dan simpan di tempat aman. Untuk memulihkan atau pindah perangkat, tempel di kotak lalu tekan Pulihkan.</p><textarea id="bk" rows="5" style="width:100%">${esc(JSON.stringify(S))}</textarea><div class="bar"><button class="pri" data-a="pul">Pulihkan dari kotak</button><button class="sec" data-a="rst">Hapus semua data</button></div></div>`;
 }
@@ -362,7 +515,17 @@ function R(){
   $('#view').innerHTML=tab==='tx'?txView():tab==='set'?setView():tab==='keg'?kegView():tab==='ba'?baView():`<div class="bar"><button class="pri" data-a="pl">Cetak ${NM[tab].toLowerCase()} ${BLN[mon]}</button>${tab==='pajak'?`<button class="sec" data-a="alt">Format: ${alt===1?'Alternatif 1 (kolom jenis pajak)':'Alternatif 2 (kolom per jenis pajak)'} – ganti</button>`:''}</div><div class="sheet">${ledger(tab)}</div>`;
   toggle();
 }
-function toggle(){const f=$('#f');if(!f)return;const j=f.jenis.value;f.querySelectorAll('[data-j]').forEach(e=>e.style.display=e.dataset.j.split(' ').includes(j)?'':'none');autono()}
+const DEFU={tarik:'Penarikan tunai dari rekening bank'};
+function toggle(){
+  const f=$('#f');if(!f)return;const j=f.jenis.value;
+  f.querySelectorAll('[data-j]').forEach(e=>e.style.display=e.dataset.j.split(' ').includes(j)?'':'none');
+  const kal=j==='belanja'&&!!KF.kat;
+  f.querySelectorAll('.jm').forEach(e=>e.style.display=kal?'none':'');
+  f.querySelectorAll('.man').forEach(e=>{if(kal)e.style.display='none'});
+  const kb=$('#kal');if(kb&&!kal)kb.style.display='none';
+  if(!editId){const u=f.uraian.value;if(!u||Object.values(DEFU).includes(u))f.uraian.value=DEFU[j]||''}
+  autono();if(kal)kPrev();
+}
 function hitung(){
   const f=$('#f');let tot=items(f.items.value).reduce((a,x)=>a+x.j,0)||+f.jumlah.value||0;
   const tp=+$('#tppn').value,th=+$('#tpph').value;
@@ -389,6 +552,7 @@ document.addEventListener('click',e=>{
   else if(a==='tarik')pull(true);
   else if(a==='kirim'){clearTimeout(tm);pushNow()}
   else if(a==='hit')hitung();
+  else if(a==='th1'||a==='th2'){const f=$('#f'),p=a==='th1'?70:30;f.uraian.value='Penerimaan dana tahap '+(a==='th1'?1:2)+' ('+p+'%)';f.jumlah.value=Math.round((+S.id.pagu||0)*p/100);autono()}
   else if(a==='pul'){try{const j=JSON.parse($('#bk').value);if(!j.tx||!j.id)throw 0;S=j;save();R()}catch(x){alert('Data cadangan tidak valid.')}}
   else if(a==='rst'){if(arm==='rst'){S=JSON.parse(JSON.stringify(DEF));arm=null;save();R()}else{arm='rst';b.textContent='Yakin hapus semua?'}}
 });
@@ -397,19 +561,42 @@ document.addEventListener('change',e=>{const d=e.target.dataset;
   if(e.target.id==='per'){per=+e.target.value;return}
   if(d.cap!==undefined){const t=S.tx.find(x=>x.id===lamp),l=arr(t.foto);l[+d.cap].k=e.target.value;t.foto=JSON.stringify(l);save();return}
   const n=e.target.name;if(n==='jenis')toggle();else if(n==='tgl'||n==='pj'||e.target.id==='kd')autono()});
-document.addEventListener('input',e=>{if(e.target.name==='no'&&e.target.form&&e.target.form.id==='f')e.target.dataset.m=e.target.value?'1':'';const f=e.target.form;if(f&&f.id==='sc'){cfg[e.target.name]=e.target.value.trim();try{localStorage.setItem(SK,JSON.stringify(cfg))}catch(x){}}if(f&&f.id==='bf'){S.ba[e.target.name]=e.target.type==='number'?(+e.target.value||0):e.target.value;save();$('#bap').innerHTML=baDoc();return}if(f&&f.id==='si'){const k=e.target.name;S.id[k]=e.target.type==='number'?(+e.target.value||0):e.target.value;save()}});
+document.addEventListener('input',e=>{if(e.target.name==='no'&&e.target.form&&e.target.form.id==='f')e.target.dataset.m=e.target.value?'1':'';const f=e.target.form;if(f&&f.id==='sc'){cfg[e.target.name]=e.target.value.trim();try{localStorage.setItem(SK,JSON.stringify(cfg))}catch(x){}}if(f&&f.id==='bf'){S.ba[e.target.name]=e.target.type==='number'?(+e.target.value||0):e.target.value;save();$('#bap').innerHTML=baDoc();return}if(f&&(f.id==='si'||f.id==='si2')){const k=e.target.name;S.id[k]=e.target.type==='number'?(+e.target.value||0):e.target.value;save()}});
 document.addEventListener('input',e=>{if(e.target.name!=='items')return;const s=items(e.target.value).reduce((a,x)=>a+x.j,0);if(s>0)e.target.form.jumlah.value=s});
 document.addEventListener('submit',e=>{
   if(e.target.id!=='f')return;e.preventDefault();
   const o=Object.fromEntries(new FormData(e.target).entries());
   if(o.jenis==='belanja'){const s=items(o.items).reduce((a,x)=>a+x.j,0);if(s>0)o.jumlah=s}
-  o.jumlah=+o.jumlah||0;
+  o.jumlah=+o.jumlah||0;o.src=+o.src||0;
+  if(o.jenis==='belanja'&&KF.kat){const k=Object.assign({},KF,{uraian:o.uraian}),r=kalk(k);if(!r.ok){alert(r.msg);return}kMerge(o,k,r)}
+  if(o.via!=='bank')o.adm='';
+  if(o.jenis==='belanja'&&(+o.pph||o.nol)&&!o.nbpph)o.nbpph=nextBP(o.jpph||'PPh 22',o.tgl,editId);
+  if(o.jenis==='setorpajak'&&o.ntpn&&o.ntpn.length!==16&&!confirm('NTPN/NTPD biasanya 16 karakter huruf dan angka. Tetap simpan?'))return;
   if(o.no&&!/^[A-Z]{2,3}-\d{2}-\d{3}$/.test(o.no)&&!confirm('Format nomor bukti sebaiknya KODE-BB-NNN, contoh KW-07-001. Tetap simpan?'))return;
   if(o.no&&S.tx.some(x=>x.no===o.no&&x.id!==editId)&&!confirm('Nomor bukti '+o.no+' sudah dipakai transaksi lain. Tetap simpan?'))return;
   if(!o.jumlah){alert('Isi jumlah (Rp) atau rincian barang.');return}
   if(editId){const k=S.tx.findIndex(x=>x.id===editId);o.id=editId;o.foto=S.tx[k].foto||'';o.dok=S.tx[k].dok||'';S.tx[k]=o;editId=null}else{o.id=Date.now();S.tx.push(o)}
   if(o.tgl)mon=Math.max(0,Math.min(11,+o.tgl.slice(5,7)-1));
-  save();R();
+  KF={kat:''};KFfor=0;save();R();
+});
+document.addEventListener('input',e=>{
+  const el=e.target,kf=el.dataset&&el.dataset.kf;
+  if(kf!==undefined){
+    if(kf==='kat'){KF={kat:el.value,nilai:KF.nilai};const kb=$('#kal');kb.innerHTML=kalForm();kb.style.display=KF.kat?'':'none';toggle();return}
+    KF[kf]=el.value;
+    if(KRE.includes(kf)){$('#kal').innerHTML=kalForm()}
+    kPrev();return;
+  }
+  if(el.form&&el.form.id==='f'&&KF.kat){
+    if(el.name==='items'&&KF.kat!=='upah'&&KF.kat!=='honor'){const s=items(el.value).reduce((a,x)=>a+x.j,0);if(s>0){KF.nilai=s;const n=$('[data-kf=nilai]');if(n)n.value=s}}
+    if(['uraian','via','adm','tgl','no','items'].includes(el.name))kPrev();
+  }
+});
+document.addEventListener('change',e=>{
+  if(e.target.id!=='src')return;
+  const f=$('#f'),u=utang(editId).find(x=>x.src+'|'+x.pj===e.target.value);
+  f.src.value=u?u.src:'';
+  if(u){f.pj.value=u.pj;f.jumlah.value=u.sisa;f.uraian.value='Setor '+PJL[u.pj]+' atas '+u.urb;autono()}
 });
 R();
 (function(){let d;try{d=localStorage.getItem('bendahara-dirty')}catch(e){}if(cfg.url){d?pushNow():pull()}})();
